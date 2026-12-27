@@ -8,6 +8,7 @@
 const EDITOR_CSS = `
 :host {
   display: block;
+  container-type: inline-size;
   color: var(--primary-text-color, #222);
   font-family: var(--paper-font-body1_-_font-family, system-ui, -apple-system, sans-serif);
 }
@@ -64,6 +65,7 @@ select:focus, input[type="text"]:focus {
   align-items: center;
 }
 .plan-bar select {
+  min-width: 0;
   flex: 1;
 }
 button.ghost {
@@ -112,7 +114,8 @@ button.ghost:hover {
 .studio-banner a:hover {
   text-decoration: underline;
 }
-@media (max-width: 480px) {
+@container (max-width: 480px) {
+  .studio-banner { flex-wrap: wrap; }
   .grid {
     grid-template-columns: 1fr;
   }
@@ -137,8 +140,15 @@ export class HouseControlCardEditor extends HTMLElement {
 
   set hass(hass) {
     const prevLang = this._hass?.language;
+    const reconnect = this._hass?.connection !== hass?.connection || !this._online;
     this._hass = hass;
-    if (hass?.callWS && this._plans === null && !this._loadingPlans) {
+    this._online = !!hass?.callWS && hass.connected !== false && hass.connection?.connected !== false;
+    if (!this._online) {
+      this._request = null;
+      this._loadingPlans = false;
+      this._planError = true;
+      if (this.shadowRoot.childElementCount) this._renderPlans();
+    } else if (reconnect) {
       this._fetchPlans();
     }
     if (!this.shadowRoot.childElementCount || prevLang !== hass?.language) {
@@ -155,18 +165,21 @@ export class HouseControlCardEditor extends HTMLElement {
   }
 
   async _fetchPlans() {
-    if (!this._hass?.callWS) return;
+    if (!this._online) return;
+    const request = this._request = {};
     this._loadingPlans = true;
     this._planError = null;
+    if (this.shadowRoot.childElementCount) this._renderPlans();
     try {
       const res = await this._hass.callWS({ type: 'house_control/plans/list' });
-      this._plans = Array.isArray(res?.plans) ? res.plans : [];
+      if (request === this._request) this._plans = Array.isArray(res?.plans) ? res.plans : [];
     } catch {
-      this._plans = [];
-      this._planError = true;
+      if (request === this._request) this._planError = true;
     } finally {
-      this._loadingPlans = false;
-      this._render();
+      if (request === this._request) {
+        this._loadingPlans = false;
+        this._renderPlans();
+      }
     }
   }
 
@@ -179,6 +192,7 @@ export class HouseControlCardEditor extends HTMLElement {
     if (!next.low_quality) delete next.low_quality;
     if (!next.show_draft) delete next.show_draft;
     this._config = next;
+    if ('plan_id' in patch || 'show_draft' in patch) this._renderPlans();
     this.dispatchEvent(new CustomEvent('config-changed', {
       detail: { config: next },
       bubbles: true,
@@ -188,9 +202,6 @@ export class HouseControlCardEditor extends HTMLElement {
 
   _render() {
     const cfg = this._config || {};
-    const plans = this._plans || [];
-    const selectedPlanId = cfg.plan_id || '';
-    const hasSelectedInList = !selectedPlanId || plans.some(p => p.id === selectedPlanId);
 
     const root = this.shadowRoot;
     root.innerHTML = `<style>${EDITOR_CSS}</style>
@@ -255,30 +266,8 @@ export class HouseControlCardEditor extends HTMLElement {
         </div>
       </div>`;
 
+    this._renderPlans();
     const planSel = root.querySelector('#hc-plan');
-    planSel.add(new Option(this._tr('内置演示公寓（零配置）', 'Built-in Studio Demo'), ''));
-    for (const p of plans) {
-      const badge = p.hasPublished
-        ? (p.hasDraft ? this._tr('（已发布 + 草稿）', ' (published + draft)') : this._tr('（已发布）', ' (published)'))
-        : this._tr('（仅草稿）', ' (draft only)');
-      planSel.add(new Option(`${p.name || p.id} — ${p.id}${badge}`, p.id));
-    }
-    if (!hasSelectedInList) {
-      planSel.add(new Option(`${selectedPlanId}${this._tr('（未找到）', ' (not found)')}`, selectedPlanId));
-    }
-    planSel.value = selectedPlanId;
-
-    const planHint = root.querySelector('#hc-plan-hint');
-    if (this._loadingPlans) {
-      planHint.textContent = this._tr('正在加载已保存的户型…', 'Loading saved plans…');
-    } else if (this._planError) {
-      planHint.textContent = this._tr('未检测到 House Control 集成，将使用内置演示或手动 YAML 配置。', 'House Control integration not detected; using built-in demo or YAML config.');
-    } else if (!plans.length) {
-      planHint.textContent = this._tr('还没有保存的户型。打开左侧「House Control」工作台，通过 AI 或导入创建您的第一个户型。', 'No saved plans yet. Open the sidebar "House Control" Studio to create one via AI or import.');
-    } else {
-      planHint.textContent = this._tr(`已找到 ${plans.length} 个保存的户型，发布或绑定更新后卡片会自动实时刷新。`, `${plans.length} saved plan(s) found. Cards auto-refresh live on publish or binding updates.`);
-    }
-
     const titleEl = root.querySelector('#hc-title');
     const themeEl = root.querySelector('#hc-theme');
     const viewEl = root.querySelector('#hc-view');
@@ -291,7 +280,7 @@ export class HouseControlCardEditor extends HTMLElement {
     viewEl.value = cfg.view_mode || 'isometric';
     langEl.value = cfg.language || '';
     lowqEl.checked = Boolean(cfg.low_quality);
-    draftEl.checked = Boolean(cfg.show_draft);
+    draftEl.checked = cfg.show_draft === true;
 
     planSel.onchange = () => this._emit({ plan_id: planSel.value });
     titleEl.onchange = () => this._emit({ title: titleEl.value.trim() });
@@ -301,6 +290,44 @@ export class HouseControlCardEditor extends HTMLElement {
     lowqEl.onchange = () => this._emit({ low_quality: lowqEl.checked });
     draftEl.onchange = () => this._emit({ show_draft: draftEl.checked });
     root.querySelector('#hc-refresh').onclick = () => this._fetchPlans();
+  }
+
+  // An asynchronous refresh must not replace the title input mid-edit.
+  _renderPlans() {
+    const root = this.shadowRoot;
+    const plans = this._plans || [];
+    const selectedPlanId = this._config.plan_id || '';
+    const selected = plans.find(p => p.id === selectedPlanId);
+    root.querySelector('#hc-refresh').disabled = this._loadingPlans || !this._online;
+    const planSel = root.querySelector('#hc-plan');
+    planSel.replaceChildren();
+    const fallback = this._config.plan ? this._tr('YAML 内联户型', 'Inline YAML plan')
+      : this._tr('内置演示公寓（零配置）', 'Built-in Studio Demo');
+    planSel.add(new Option(fallback, ''));
+    for (const p of plans) {
+      const badge = p.hasPublished
+        ? (p.hasDraft ? this._tr('（已发布 + 草稿）', ' (published + draft)') : this._tr('（已发布）', ' (published)'))
+        : this._tr('（仅草稿）', ' (draft only)');
+      planSel.add(new Option(`${p.name || p.id} — ${p.id}${badge}`, p.id));
+    }
+    if (selectedPlanId && !selected) {
+      const suffix = this._loadingPlans || this._planError || !this._plans ? '' : this._tr('（未找到）', ' (not found)');
+      planSel.add(new Option(selectedPlanId + suffix, selectedPlanId));
+    }
+    planSel.value = selectedPlanId;
+
+    const planHint = root.querySelector('#hc-plan-hint');
+    if (this._loadingPlans || (!this._plans && !this._planError)) {
+      planHint.textContent = this._tr('正在加载已保存的户型…', 'Loading saved plans…');
+    } else if (this._planError) {
+      planHint.textContent = this._tr('无法刷新户型列表，请检查连接和 House Control 集成后重试。', 'Could not refresh plans. Check the connection and House Control integration, then retry.');
+    } else if (selected?.hasDraft && !selected.hasPublished && this._config.show_draft !== true) {
+      planHint.textContent = this._tr('该户型仅有草稿。请先发布，或勾选下方的草稿预览。', 'This plan has only a draft. Publish it or enable draft preview below.');
+    } else if (!plans.length) {
+      planHint.textContent = this._tr('还没有保存的户型。打开左侧「House Control」工作台，通过 AI 或导入创建您的第一个户型。', 'No saved plans yet. Open the sidebar "House Control" Studio to create one via AI or import.');
+    } else {
+      planHint.textContent = this._tr(`已找到 ${plans.length} 个保存的户型，发布或绑定更新后卡片会自动实时刷新。`, `${plans.length} saved plan(s) found. Cards auto-refresh live on publish or binding updates.`);
+    }
   }
 }
 

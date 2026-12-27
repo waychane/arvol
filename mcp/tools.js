@@ -14,6 +14,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import packageInfo from '../package.json' with { type: 'json' };
 import {
   FLOOR_MATERIALS,
   FURNITURE_CATALOG,
@@ -51,7 +52,7 @@ function errorResult(code, message, suggestion = null, extra = {}) {
 /**
  * Create a fully-configured House Control MCP Server with all tools and resources.
  */
-export function createHouseControlMcpServer({ store, haClient, version = '0.3.0' }) {
+export function createHouseControlMcpServer({ store, haClient, version = packageInfo.version }) {
   const server = new McpServer({
     name: 'ha-house-control-mcp',
     version,
@@ -70,9 +71,10 @@ export function createHouseControlMcpServer({ store, haClient, version = '0.3.0'
     const res = applyOperations(found.plan, operations, { dryRun, expectedRevision, strictValidation });
     if (!res.ok) return res;
     if (!dryRun) {
-      const saved = store.saveDraft(planId, res.plan, { reason, pushUndo: true });
+      const saved = store.saveDraft(planId, res.plan, { reason, expectedRevision: found.plan.metadata.revision });
       return {
         ...res,
+        plan: saved.plan,
         revision: saved.revision,
         revisionId: saved.revisionId,
         target: 'draft',
@@ -159,20 +161,22 @@ export function createHouseControlMcpServer({ store, haClient, version = '0.3.0'
   server.registerTool('import_plan', {
     description: 'Safely import a floor plan from JSON or YAML text into a draft (automatically strips any embedded device links and migrates legacy plans).',
     inputSchema: {
+      expectedRevision: z.number().int().nonnegative().optional().describe('Required to replace an existing plan. Omit or use 0 to create only.'),
       planId: z.string().describe('Target plan ID'),
       content: z.string().describe('Raw JSON or YAML floor plan text'),
       dryRun: z.boolean().optional().describe('Validate import without saving'),
     },
-  }, async ({ planId, content, dryRun = false }) => {
+  }, async ({ planId, expectedRevision = 0, content, dryRun = false }) => {
     try {
       const { format, plan, validation } = parsePlanAuto(content);
       plan.id = planId;
       if (dryRun) {
         return jsonResult({ ok: true, dryRun: true, format, planId, validation, summary: summarizePlan(plan) });
       }
-      const saved = store.saveDraft(planId, plan, { reason: `import_${format}` });
+      const saved = store.saveDraft(planId, plan, { reason: `import_${format}`, expectedRevision });
       return jsonResult({ ok: true, format, planId, revision: saved.revision, validation, summary: summarizePlan(saved.plan) });
     } catch (err) {
+      if (err.code === 'REVISION_CONFLICT') return errorResult(err.code, err.message);
       return errorResult('IMPORT_FAILED', err.message, 'Ensure the input is valid JSON or YAML under 2 MiB.');
     }
   });
@@ -515,8 +519,8 @@ export function createHouseControlMcpServer({ store, haClient, version = '0.3.0'
       const res = applyPlanPatch(found.plan, patch, { dryRun, expectedRevision, strictValidation });
       if (!res.ok) return jsonResult(res, true);
       if (!dryRun) {
-        const saved = store.saveDraft(planId, res.plan, { reason: 'apply_plan_patch' });
-        return jsonResult({ ...res, revision: saved.revision, revisionId: saved.revisionId, summary: summarizePlan(saved.plan) });
+        const saved = store.saveDraft(planId, res.plan, { reason: 'apply_plan_patch', expectedRevision: found.plan.metadata.revision });
+        return jsonResult({ ...res, plan: saved.plan, revision: saved.revision, revisionId: saved.revisionId, summary: summarizePlan(saved.plan) });
       }
       return jsonResult({ ...res, summary: summarizePlan(res.plan) });
     } catch (err) {
@@ -556,20 +560,25 @@ export function createHouseControlMcpServer({ store, haClient, version = '0.3.0'
   server.registerTool('repair_plan', {
     description: 'Safely auto-repair common floor plan issues (winding, duplicate vertices, <=3cm micro-gaps, misaligned openings, out-of-bounds furniture) on a draft.',
     inputSchema: {
+      expectedRevision: z.number().int().nonnegative().optional(),
       planId: z.string(),
       dryRun: z.boolean().optional(),
       snapTolerance: z.number().optional().describe('Vertex snapping tolerance in meters (default: 0.03)'),
     },
-  }, async ({ planId, dryRun = false, snapTolerance }) => {
+  }, async ({ planId, expectedRevision, dryRun = false, snapTolerance }) => {
     try {
       const found = requirePlan(planId, 'auto');
+      if (expectedRevision != null && found.plan.metadata.revision !== expectedRevision) {
+        return errorResult('REVISION_CONFLICT', 'Reload before repair.');
+      }
       const out = repairFloorPlan(found.plan, { snapTolerance });
       if (!dryRun && out.repairCount > 0) {
-        const saved = store.saveDraft(planId, out.plan, { reason: 'repair_plan' });
+        const saved = store.saveDraft(planId, out.plan, { reason: 'repair_plan', expectedRevision: found.plan.metadata.revision });
         return jsonResult({ ok: true, planId, revision: saved.revision, repairCount: out.repairCount, repairs: out.repairs, validation: { valid: out.validation.valid, errorCount: out.validation.errorCount, warningCount: out.validation.warningCount, issues: out.validation.issues } });
       }
       return jsonResult({ ok: true, dryRun, planId, repairCount: out.repairCount, repairs: out.repairs, validation: { valid: out.validation.valid, errorCount: out.validation.errorCount, warningCount: out.validation.warningCount, issues: out.validation.issues } });
     } catch (err) {
+      if (err.code === 'REVISION_CONFLICT') return errorResult(err.code, err.message);
       return errorResult('REPAIR_FAILED', err.message);
     }
   });
@@ -738,16 +747,18 @@ export function createHouseControlMcpServer({ store, haClient, version = '0.3.0'
   server.registerTool('save_draft', {
     description: 'Save a full floor plan JSON into the draft slot and record a revision snapshot.',
     inputSchema: {
+      expectedRevision: z.number().int().nonnegative().optional().describe('Required to replace an existing plan. Omit or use 0 to create only.'),
       planId: z.string(),
       plan: z.record(z.string(), z.any()),
       reason: z.string().optional(),
     },
-  }, async ({ planId, plan, reason = 'save_draft' }) => {
+  }, async ({ planId, expectedRevision = 0, plan, reason = 'save_draft' }) => {
     try {
-      const saved = store.saveDraft(planId, plan, { reason });
+      const saved = store.saveDraft(planId, plan, { reason, expectedRevision });
       const validation = validateFloorPlan(saved.plan);
       return jsonResult({ ok: true, planId, revision: saved.revision, revisionId: saved.revisionId, valid: validation.valid, errorCount: validation.errorCount, warningCount: validation.warningCount });
     } catch (err) {
+      if (err.code === 'REVISION_CONFLICT') return errorResult(err.code, err.message);
       return errorResult('SAVE_DRAFT_FAILED', err.message);
     }
   });
@@ -780,40 +791,45 @@ export function createHouseControlMcpServer({ store, haClient, version = '0.3.0'
   });
 
   server.registerTool('restore_revision', {
-    description: 'Restore a previous revision snapshot into the draft (or published) slot.',
+    description: 'Restore a previous revision into a draft. Publishing requires a separate confirmed publish_plan call.',
     inputSchema: {
+      expectedRevision: z.number().int().nonnegative().optional(),
       planId: z.string(),
       revisionId: z.string(),
-      toDraft: z.boolean().optional().describe('Restore into draft (default: true)'),
+      toDraft: z.boolean().optional().describe('Must be true. Direct publishing is not supported.'),
     },
-  }, async ({ planId, revisionId, toDraft = true }) => {
+  }, async ({ planId, expectedRevision, revisionId, toDraft = true }) => {
+    if (!toDraft) return errorResult('CONFIRMATION_REQUIRED', 'Restore the draft, review it, then call publish_plan with confirm: true.');
     try {
-      const res = store.restoreRevision(planId, revisionId, { toDraft });
+      const res = store.restoreRevision(planId, revisionId, { toDraft, expectedRevision });
       return jsonResult({ ok: true, planId, restoredRevisionId: revisionId, revision: res.revision, summary: summarizePlan(res.plan) });
     } catch (err) {
+      if (err.code === 'REVISION_CONFLICT') return errorResult(err.code, err.message);
       return errorResult('RESTORE_FAILED', err.message);
     }
   });
 
   server.registerTool('discard_draft', {
     description: 'Discard the active draft for a plan without modifying the published version.',
-    inputSchema: { planId: z.string() },
-  }, async ({ planId }) => {
+    inputSchema: { planId: z.string(), expectedRevision: z.number().int().nonnegative().optional() },
+  }, async ({ planId, expectedRevision }) => {
     try {
-      return jsonResult({ ok: true, ...store.discardDraft(planId) });
+      return jsonResult({ ok: true, ...store.discardDraft(planId, { expectedRevision }) });
     } catch (err) {
+      if (err.code === 'REVISION_CONFLICT') return errorResult(err.code, err.message);
       return errorResult('DISCARD_FAILED', err.message);
     }
   });
 
   server.registerTool('undo_draft', {
     description: 'Undo the last draft edit and roll back to the previous snapshot.',
-    inputSchema: { planId: z.string() },
-  }, async ({ planId }) => {
+    inputSchema: { planId: z.string(), expectedRevision: z.number().int().nonnegative().optional() },
+  }, async ({ planId, expectedRevision }) => {
     try {
-      const res = store.undoDraft(planId);
-      return jsonResult({ ok: true, planId, remainingUndo: res.remainingUndo, summary: summarizePlan(res.plan) });
+      const res = store.undoDraft(planId, { expectedRevision });
+      return jsonResult({ ok: true, planId, revision: res.revision, revisionId: res.revisionId, remainingUndo: res.remainingUndo, summary: summarizePlan(res.plan) });
     } catch (err) {
+      if (err.code === 'REVISION_CONFLICT') return errorResult(err.code, err.message);
       return errorResult('UNDO_FAILED', err.message);
     }
   });

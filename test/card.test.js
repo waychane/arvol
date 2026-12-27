@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { buildSync } from 'esbuild';
+
+// Exercise the real custom element lifecycle with deferred HA responses, without a GPU.
+const { outputFiles } = buildSync({
+  entryPoints: ['src/card.js'], bundle: true, format: 'iife', write: false,
+  loader: { '.css': 'text' }, define: { 'import.meta.env.DEV': 'false' },
+});
+const elements = new Map();
+runInNewContext(outputFiles[0].text, {
+  HTMLElement: class { attachShadow() { this.shadowRoot = { replaceChildren() {} }; } },
+  customElements: { get: key => elements.get(key), define: (key, value) => elements.set(key, value) },
+  window: {}, setTimeout, clearTimeout, structuredClone, TextEncoder, URL, console,
+});
+const Card = elements.get('ha-house-control');
+const Editor = elements.get('ha-house-control-editor');
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const response = {
+  source: 'published', bindings: { a: 'light.shared', b: 'light.shared' },
+  plan: {
+    rooms: [{ id: 'room', rect: [0, 0, 4, 3] }],
+    lights: ['a', 'b'].map((id, i) => ({ id, room: 'room', type: 'ceiling', pos: [1 + i, 1] })),
+  },
+};
+
+function setup() {
+  const requests = [], subscriptions = [], commands = [];
+  const hass = {
+    language: 'en', connected: true, states: { 'light.shared': { state: 'off' } },
+    callWS: query => new Promise((resolve, reject) => requests.push({ query, resolve, reject })),
+    callService: (...args) => new Promise(resolve => commands.push({ args, resolve })),
+    connection: { subscribeEvents: cb => new Promise(resolve => subscriptions.push({ cb, resolve })) },
+  };
+  const c = new Card();
+  c._renderPlanStatus = c._showRefreshError = c.sync = c.notice = () => {};
+  c.start = () => {
+    c.chinese = false;
+    c.tiles = new Map([...c.plan.links.keys()].map(id => [id, { button: {} }]));
+  };
+  c.paint = id => { c.tiles.get(id).button.disabled = c.tiles.get(id).busy; };
+  c.setConfig({ plan_id: 'one' });
+  c.hass = hass;
+  c.isConnected = true;
+  c.connectedCallback();
+  return { c, hass, requests, subscriptions, commands };
+}
+
+test('a superseded request, subscription or draft event cannot overwrite a published card', async () => {
+  const { c, hass, requests, subscriptions } = setup();
+  c.hass = hass;
+  assert.equal(requests.length, 1);
+  assert.equal(subscriptions.length, 1);
+  c.setConfig({ plan_id: 'two', show_draft: true });
+  c.setConfig({ plan_id: 'three' });
+  let removed = 0;
+  subscriptions[1].resolve(() => { removed++; });
+  subscriptions[0].cb({ data: { action: 'published' } });
+  subscriptions[2].cb({ data: { action: 'draft_saved', plan_id: 'three' } });
+  subscriptions[2].cb({ data: { action: 'published', plan_id: 'two' } });
+  assert.deepEqual(requests.map(r => r.query.target), ['published', 'auto', 'published']);
+  requests[2].resolve(response);
+  requests[1].resolve({ ...response, source: 'draft' });
+  requests[0].reject({ code: 'not_found' });
+  await settle();
+  assert.equal(removed, 1);
+  assert.equal(c.loadedPlanSource, 'published');
+  assert.equal(c.planError, null);
+  c.isConnected = false;
+  c.disconnectedCallback();
+  subscriptions[2].cb({ data: { action: 'published' } });
+  assert.equal(requests.length, 3);
+});
+
+test('shared controls block duplicate taps and wait for current bindings on reconnect', async () => {
+  const { c, hass, requests, commands } = setup();
+  requests[0].resolve(response);
+  await settle();
+  const pending = c.send('a');
+  await c.send('b');
+  assert.equal(commands.length, 1);
+  commands[0].resolve();
+  await pending;
+  assert.equal(c.tiles.get('b').button.disabled, false);
+  c.hass = { ...hass, connected: false };
+  c.hass = hass;
+  await c.send('a');
+  requests[1].reject({ code: 'network' });
+  await settle();
+  assert.equal(c.planError, 'network');
+  assert.equal(c.loadedPlanSource, 'published');
+  await c.send('b');
+  assert.equal(commands.length, 1);
+  const retry = c._loadPlanFromHA();
+  requests[2].resolve({ ...response, bindings: { a: 'light.new' } });
+  await retry;
+  assert.equal(c.planError, null);
+  assert.equal(c.plan.links.get('a'), 'light.new');
+  assert.equal(c.tiles.has('b'), false);
+});
+
+test('the editor ignores late responses, retains plans on failure and retries on reconnect', async () => {
+  const { hass, requests } = setup();
+  const editor = new Editor();
+  editor._render = editor._renderPlans = () => {};
+  editor.hass = hass;
+  editor.hass = { ...hass, connected: false };
+  editor.hass = hass;
+  requests[2].resolve({ plans: [{ id: 'two' }] });
+  requests[1].resolve({ plans: [{ id: 'one' }] });
+  await settle();
+  assert.equal(editor._plans[0].id, 'two');
+  const refresh = editor._fetchPlans();
+  requests[3].reject({ code: 'network' });
+  await refresh;
+  editor.hass = hass;
+  assert.equal(requests.length, 4);
+  assert.equal(editor._plans[0].id, 'two');
+  assert.equal(editor._planError, true);
+});
+
+// Keep the production view model and service path. Substitute just the visual
+// surface and renderer, so a test never touches WebGL or a real HA instance.
+function mountBoard(c) {
+  c.chinese = false;
+  c.tr = (_, en) => en;
+  c.level = c.plan.model.levels[0].id;
+  c.selectedRoom = null;
+  c.tiles = new Map(c.plan.model.lights.filter(l => c.plan.demo || c.plan.links.has(l.id))
+    .map(lamp => [lamp.id, { lamp, busy: false }]));
+  c.board = {
+    update(state) { this.state = state; },
+    selectLight(id) { this.selected = id; },
+    destroy() {},
+  };
+  c.notice = () => {};
+  c.sync();
+  return c.board;
+}
+
+test('v1 dial selects shared lights without toggling, waits for HA, and locks aliases while busy', async () => {
+  const { default: plan } = await import('../examples/plans/apt_100m2.json', { with: { type: 'json' } });
+  const c = new Card();
+  const { hass, commands } = setup();
+  hass.states['light.shared'] = { state: 'on', attributes: { brightness: 120, supported_color_modes: ['brightness'] } };
+  hass.states['switch.study'] = { state: 'off' };
+  c.hass = hass;
+  c.setConfig({ plan, bindings: {
+    'living.ceiling': 'light.shared', 'master.ceiling': 'light.shared', 'study.ceiling': 'switch.study',
+  } });
+  const board = mountBoard(c);
+  assert.equal(board.state.lights.length, 2);
+  assert.equal(board.state.lights[0].percent, 47);
+  assert.equal(board.state.lights[1].dimmable, false);
+  assert.equal(board.state.status, '1 light on');
+  c._pickLight('master.ceiling');
+  assert.equal(board.selected, 'living.ceiling');
+  assert.equal(commands.length, 0);
+  const pending = c.send('living.ceiling', 29);
+  c.selectRoom('master_bedroom');
+  assert.equal(board.state.lights[0].id, 'master.ceiling');
+  assert.equal(board.state.lights[0].busy, true);
+  await c.send('master.ceiling');
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].args[2].brightness_pct, 29);
+  commands[0].resolve();
+  await pending;
+  assert.equal(board.state.lights[0].busy, false);
+  assert.equal(board.state.lights[0].percent, 47);
+  c.selectRoom('kitchen');
+  assert.equal(board.state.lights.length, 0);
+  c.selectRoom(null);
+  c._refreshing = true;
+  c._refreshControls();
+  assert.ok(board.state.lights.every(l => l.busy));
+  await c.send('living.ceiling');
+  assert.equal(commands.length, 1);
+  c._refreshing = false;
+  c.planError = 'network';
+  c._refreshControls();
+  assert.ok(board.state.lights.every(l => l.busy));
+  c.planError = null;
+  c.hass = { ...hass, connected: false };
+  c.sync();
+  assert.ok(board.state.lights.every(l => !l.available));
+  await c.send('living.ceiling');
+  assert.equal(commands.length, 1);
+});
+
+test('unbound saved v1 plans have no fake lights, inline demos stay local', async () => {
+  const { default: plan } = await import('../examples/plans/apt_100m2.json', { with: { type: 'json' } });
+  const { c, requests, commands } = setup();
+  c.sync = Card.prototype.sync;
+  c.start = () => mountBoard(c);
+  requests[0].resolve({ plan, source: 'published', bindings: {} });
+  await settle();
+  assert.equal(c.board.state.lights.length, 0);
+  assert.equal(c.board.state.status, 'No lights linked');
+  await c.send('living.ceiling', 60);
+  assert.equal(commands.length, 0);
+  c.hass = { ...c.home, user: { is_admin: true } };
+  assert.equal(c.board.state.canEdit, true);
+  c.hass = { ...c.home, user: { is_admin: false } };
+  assert.equal(c.board.state.canEdit, false);
+  c.setConfig({ plan });
+  assert.equal(c.board.state.hint, 'Demo');
+  await c.send('living.ceiling', 60);
+  assert.equal(c.board.state.lights[0].percent, 60);
+  assert.equal(commands.length, 0);
+});

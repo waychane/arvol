@@ -18,7 +18,7 @@ from homeassistant.helpers import llm
 from .const import DOMAIN, LLM_API_ID, LLM_API_NAME
 from .matching import read_ha_context, suggest_bindings
 from .preview import render_isometric_view_svg, render_top_view_svg
-from .storage import HouseControlStore
+from .storage import HouseControlStore, RevisionConflict
 from .validation import (
     FURNITURE_CATALOG_SUMMARY,
     apply_operations,
@@ -54,7 +54,7 @@ API_PROMPT = (
     "Always call house_control__get_guide first to read coordinate rules, furniture catalog, and this Home "
     "Assistant's real floors, areas, and entities. Write changes to drafts via house_control__create_plan, "
     "house_control__apply_operations (supports batch add/update/expand_room/clear_furniture/calibrate_scale), "
-    "or house_control__save_draft. Validate with house_control__validate_plan (or repair_plan), visually "
+    "or house_control__save_draft (pass expected_revision from get_plan to replace an existing plan). Validate with house_control__validate_plan (or repair_plan), visually "
     "cross-check with house_control__get_top_view and house_control__get_isometric_view, list uncertain items, "
     "and ONLY call house_control__publish_plan(confirm=true) after explicit user confirmation. "
     "Users can watch every edit live in Home Assistant's House Control sidebar Studio."
@@ -234,6 +234,7 @@ class RepairPlanTool(llm.Tool):
         {
             vol.Required("plan_id"): str,
             vol.Optional("dry_run", default=False): bool,
+            vol.Optional("expected_revision"): int,
         }
     )
     integration = DOMAIN
@@ -245,11 +246,20 @@ class RepairPlanTool(llm.Tool):
         found = _store(hass).get_plan(args["plan_id"])
         if not found:
             return _result({"ok": False, "error": f"Plan '{args['plan_id']}' not found."}, error=True)
+        revision = found["plan"]["metadata"]["revision"]
+        if args.get("expected_revision", revision) != revision:
+            return _result({"ok": False, "error": {"code": "REVISION_CONFLICT", "message": "Reload before repair."}}, error=True)
         out = repair_plan(found["plan"])
         if not args.get("dry_run", False) and out["repairCount"] > 0:
-            saved = await _store(hass).async_save_draft(args["plan_id"], out["plan"], reason="llm_repair_plan")
+            try:
+                saved = await _store(hass).async_save_draft(
+                    args["plan_id"], out["plan"], reason="llm_repair_plan",
+                    expected_revision=found["plan"]["metadata"]["revision"],
+                )
+            except RevisionConflict as err:
+                return _result({"ok": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}, error=True)
             out["revision"] = saved["revision"]
-        return _result({"ok": True, "repairCount": out["repairCount"], "repairs": out["repairs"], "validation": out["validation"]})
+        return _result({"ok": True, "revision": out.get("revision", found["plan"]["metadata"]["revision"]), "repairCount": out["repairCount"], "repairs": out["repairs"], "validation": out["validation"]})
 
 
 class SaveDraftTool(llm.Tool):
@@ -261,6 +271,7 @@ class SaveDraftTool(llm.Tool):
         {
             vol.Required("plan_id", description="Plan identifier"): str,
             vol.Required("plan_json", description="Full schemaVersion 1.0 floor plan JSON string"): str,
+            vol.Optional("expected_revision", description="Required for replacement. Omit or use 0 to create only"): int,
         }
     )
     integration = DOMAIN
@@ -272,7 +283,15 @@ class SaveDraftTool(llm.Tool):
             plan = json.loads(tool_input.tool_args["plan_json"])
         except json.JSONDecodeError as err:
             return _result({"saved": False, "error": f"Invalid JSON: {err}"}, error=True)
-        saved = await _store(hass).async_save_draft(tool_input.tool_args["plan_id"], plan, reason="llm_save_draft")
+        try:
+            saved = await _store(hass).async_save_draft(
+                tool_input.tool_args["plan_id"], plan, reason="llm_save_draft",
+                expected_revision=tool_input.tool_args.get("expected_revision", 0),
+            )
+        except RevisionConflict as err:
+            return _result({"saved": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}, error=True)
+        except ValueError as err:
+            return _result({"saved": False, "error": str(err)}, error=True)
         val = validate_plan(saved["plan"])
         return _result({"saved": True, "revision": saved["revision"], "revisionId": saved["revisionId"], "validation": val})
 
@@ -315,7 +334,16 @@ class ApplyOperationsTool(llm.Tool):
         if not res["ok"]:
             return _result(res, error=True)
         if not args.get("dry_run", False):
-            saved = await _store(hass).async_save_draft(args["plan_id"], res["plan"], reason="llm_apply_operations")
+            try:
+                saved = await _store(hass).async_save_draft(
+                    args["plan_id"], res["plan"], reason="llm_apply_operations",
+                    expected_revision=found["plan"]["metadata"]["revision"],
+                )
+            except RevisionConflict as err:
+                return _result({"ok": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}, error=True)
+            except ValueError as err:
+                return _result({"ok": False, "error": str(err)}, error=True)
+            res["plan"] = saved["plan"]
             res["revision"] = saved["revision"]
             res["revisionId"] = saved["revisionId"]
         return _result(
@@ -382,15 +410,19 @@ class UndoDraftTool(llm.Tool):
     title = "Undo last draft edit"
     annotations = DRAFT_WRITE
     description = "Roll back the last edit on a floor plan draft (admin only)."
-    parameters = vol.Schema({vol.Required("plan_id"): str})
+    parameters = vol.Schema({vol.Required("plan_id"): str, vol.Optional("expected_revision"): int})
     integration = DOMAIN
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
         if not await _is_admin(hass, llm_context):
             return _result({"ok": False, "error": "Administrator privileges required."}, error=True)
         try:
-            res = await _store(hass).async_undo_draft(tool_input.tool_args["plan_id"])
-            return _result({"ok": True, "remainingUndo": res["remainingUndo"], "summary": summarize_plan(res["plan"])})
+            res = await _store(hass).async_undo_draft(
+                tool_input.tool_args["plan_id"], expected_revision=tool_input.tool_args.get("expected_revision")
+            )
+            return _result({"ok": True, "revision": res["revision"], "revisionId": res["revisionId"], "remainingUndo": res["remainingUndo"], "summary": summarize_plan(res["plan"])})
+        except RevisionConflict as err:
+            return _result({"ok": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}, error=True)
         except ValueError as err:
             return _result({"ok": False, "error": str(err)}, error=True)
 
@@ -400,13 +432,18 @@ class DiscardDraftTool(llm.Tool):
     title = "Discard active floor plan draft"
     annotations = DRAFT_WRITE
     description = "Discard the active draft for a plan without touching the published version (admin only)."
-    parameters = vol.Schema({vol.Required("plan_id"): str})
+    parameters = vol.Schema({vol.Required("plan_id"): str, vol.Optional("expected_revision"): int})
     integration = DOMAIN
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
         if not await _is_admin(hass, llm_context):
             return _result({"ok": False, "error": "Administrator privileges required."}, error=True)
-        return _result(await _store(hass).async_discard_draft(tool_input.tool_args["plan_id"]))
+        try:
+            return _result(await _store(hass).async_discard_draft(
+                tool_input.tool_args["plan_id"], expected_revision=tool_input.tool_args.get("expected_revision")
+            ))
+        except RevisionConflict as err:
+            return _result({"discarded": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}, error=True)
 
 
 class PublishPlanTool(llm.Tool):
@@ -418,6 +455,7 @@ class PublishPlanTool(llm.Tool):
         {
             vol.Required("plan_id", description="Plan identifier"): str,
             vol.Required("confirm", description="Must be true after user confirmation"): bool,
+            vol.Optional("expected_revision", description="The revision reviewed by the user"): int,
         }
     )
     integration = DOMAIN
@@ -425,7 +463,10 @@ class PublishPlanTool(llm.Tool):
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
         if not await _is_admin(hass, llm_context):
             return _result({"published": False, "error": "Administrator privileges required."}, error=True)
-        res = await _store(hass).async_publish_plan(tool_input.tool_args["plan_id"], confirm=bool(tool_input.tool_args["confirm"]))
+        res = await _store(hass).async_publish_plan(
+            tool_input.tool_args["plan_id"], confirm=tool_input.tool_args["confirm"],
+            expected_revision=tool_input.tool_args.get("expected_revision"),
+        )
         return _result(res, error=not res.get("published"))
 
 
@@ -446,13 +487,21 @@ class RestoreRevisionTool(llm.Tool):
     title = "Restore a floor plan revision into draft"
     annotations = DRAFT_WRITE
     description = "Restore an earlier revision snapshot into the draft slot (admin only)."
-    parameters = vol.Schema({vol.Required("plan_id"): str, vol.Required("revision_id"): str})
+    parameters = vol.Schema({vol.Required("plan_id"): str, vol.Required("revision_id"): str, vol.Optional("expected_revision"): int})
     integration = DOMAIN
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
         if not await _is_admin(hass, llm_context):
             return _result({"restored": False, "error": "Administrator privileges required."}, error=True)
-        res = await _store(hass).async_restore_revision(tool_input.tool_args["plan_id"], tool_input.tool_args["revision_id"])
+        try:
+            res = await _store(hass).async_restore_revision(
+                tool_input.tool_args["plan_id"], tool_input.tool_args["revision_id"],
+                expected_revision=tool_input.tool_args.get("expected_revision"),
+            )
+        except RevisionConflict as err:
+            return _result({"restored": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}, error=True)
+        except ValueError as err:
+            return _result({"restored": False, "error": str(err)}, error=True)
         return _result({"restored": True, "revision": res["revision"], "revisionId": res["revisionId"]})
 
 

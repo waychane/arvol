@@ -12,6 +12,7 @@ All-in-one integration providing:
 from __future__ import annotations
 
 import hashlib
+from inspect import signature
 from pathlib import Path
 
 from homeassistant.components import panel_custom
@@ -66,6 +67,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{FRONTEND_URL}/{FRONTEND_FILE}?v={card_v}")
         if panel_path.exists():
             panel_v = await hass.async_add_executor_job(_bundle_version, panel_path)
+            # Recent HA versions pad custom panels by default. Let our canvas
+            # reach the edges and inset only interactive UI. Older Core versions
+            # do not expose this option and have no wrapper padding.
+            panel_options = {}
+            if "handle_safe_area" in signature(panel_custom.async_register_panel).parameters:
+                panel_options["handle_safe_area"] = True
             await panel_custom.async_register_panel(
                 hass,
                 frontend_url_path=PANEL_URL_PATH,
@@ -74,6 +81,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 sidebar_icon=PANEL_ICON,
                 module_url=f"{FRONTEND_URL}/{PANEL_FILE}?v={panel_v}",
                 require_admin=True,
+                **panel_options,
             )
         async_register_websocket(hass)
         await async_register_services(hass)

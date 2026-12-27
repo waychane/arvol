@@ -128,6 +128,7 @@ test('End-to-End MCP workflow over real stdio transport: create -> rooms -> open
 
     const undoRes = parseToolJson(await client.callTool({ name: 'undo_draft', arguments: { planId: 'e2e_home' } }));
     assert.equal(undoRes.ok, true);
+    assert.ok(undoRes.revision > rotRes.revision);
     assert.equal(undoRes.summary.floors[0].furniture.find((f) => f.id === 'sofa_1').rotation, 180);
 
     // Re-apply rotation
@@ -176,11 +177,36 @@ test('End-to-End MCP workflow over real stdio transport: create -> rooms -> open
     // 12. List & restore revisions
     const revs = parseToolJson(await client.callTool({ name: 'list_revisions', arguments: { planId: 'e2e_home' } }));
     assert.ok(revs.revisions.length >= 5);
+    const direct = parseToolJson(await client.callTool({
+      name: 'restore_revision',
+      arguments: { planId: 'e2e_home', revisionId: revs.revisions.at(-1).revisionId, toDraft: false },
+    }));
+    assert.equal(direct.error.code, 'CONFIRMATION_REQUIRED');
     const restored = parseToolJson(await client.callTool({
       name: 'restore_revision',
       arguments: { planId: 'e2e_home', revisionId: revs.revisions[revs.revisions.length - 1].revisionId },
     }));
     assert.equal(restored.ok, true);
+    assert.ok(restored.revision > published.revision);
+    for (const [name, args] of [
+      ['save_draft', { plan: reloaded.plan }],
+      ['import_plan', { content: JSON.stringify(reloaded.plan) }],
+      ['discard_draft', { expectedRevision: published.revision }],
+      ['restore_revision', { revisionId: revs.revisions[0].revisionId, expectedRevision: published.revision }],
+      ['undo_draft', { expectedRevision: published.revision }],
+      ['publish_plan', { confirm: true, expectedRevision: published.revision }],
+    ]) {
+      const stale = parseToolJson(await client.callTool({ name, arguments: { planId: 'e2e_home', ...args } }));
+      assert.equal(stale.error?.code, 'REVISION_CONFLICT', name);
+    }
+    const stillLive = parseToolJson(await client.callTool({
+      name: 'get_plan', arguments: { planId: 'e2e_home', target: 'published' },
+    }));
+    assert.deepEqual(stillLive.plan, reloaded.plan);
+    const saved = parseToolJson(await client.callTool({
+      name: 'save_draft', arguments: { planId: 'e2e_home', plan: reloaded.plan, expectedRevision: restored.revision },
+    }));
+    assert.equal(saved.revision, restored.revision + 1);
   } finally {
     await client.close();
     rmSync(dataDir, { recursive: true, force: true });

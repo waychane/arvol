@@ -6,9 +6,9 @@
 
 import { FLOOR_MATERIALS, THEMES } from '../model/constants.js';
 import { exportPlanJSON, parsePlanJSON } from '../importers/json.js';
-import { exportPlanYAML, parsePlanAuto } from '../importers/yaml.js';
+import { exportPlanYAML, readPlanFile } from '../importers/yaml.js';
 import { createFloorPlanScene } from '../renderer/scene.js';
-import { CorrectionController } from './correction.js';
+import { CorrectionController, applyFurnitureInputs } from './correction.js';
 
 const SAMPLES = [
   { id: 'apt_50m2', label: '50㎡ 一室一厅 · 1BR', url: './examples/plans/apt_50m2.json' },
@@ -120,7 +120,7 @@ export async function bootStudio() {
       onMoveFurniture: ({ id, position }) => {
         controller.moveFurniture(id, position);
       },
-      onFloorChange: () => renderUI(),
+      onFloorChange: () => controller.select(null),
     });
   } catch (err) {
     console.warn('WebGL unavailable:', err);
@@ -259,7 +259,8 @@ export async function bootStudio() {
       inspectorEl.querySelector('#delObjBtn').onclick = () => controller.deleteSelected();
     } else if (sel.kind === 'furniture') {
       const f = sel.object;
-      const dims = f.dimensions || { width: 1, depth: 1, height: 0.8 };
+      const dims = norm?.floors.find(floor => floor.id === sel.floorId)
+        ?.furniture.find(item => item.id === f.id)?.dimensions || f.dimensions || {};
       inspectorEl.innerHTML = `
         <h3>家具 Furniture · ${escapeHtml(f.id)}</h3>
         <div class="grid-2">
@@ -281,27 +282,17 @@ export async function bootStudio() {
       `;
       inspectorEl.querySelector('#rotMinus').onclick = () => controller.rotateFurniture(f.id, { delta: -90 });
       inspectorEl.querySelector('#rotPlus').onclick = () => controller.rotateFurniture(f.id, { delta: 90 });
-      inspectorEl.querySelector('#applyFurnBtn').onclick = () => {
-        const x = parseFloat(inspectorEl.querySelector('#fx').value);
-        const z = parseFloat(inspectorEl.querySelector('#fz').value);
-        const width = parseFloat(inspectorEl.querySelector('#fw').value);
-        const depth = parseFloat(inspectorEl.querySelector('#fd').value);
-        const height = parseFloat(inspectorEl.querySelector('#fh').value);
-        const rotation = parseFloat(inspectorEl.querySelector('#frot').value);
-        controller.dispatch([
-          { op: 'move_furniture', furnitureId: f.id, position: [x, z] },
-          { op: 'resize_furniture', furnitureId: f.id, dimensions: { width, depth, height } },
-          { op: 'rotate_furniture', furnitureId: f.id, rotation },
-        ]);
-      };
+      inspectorEl.querySelector('#applyFurnBtn').onclick = () => applyFurnitureInputs(controller, f.id, inspectorEl);
       inspectorEl.querySelector('#delObjBtn').onclick = () => controller.deleteSelected();
     }
   }
 
   // Event bindings
+  let loadSeq = 0;
   sampleSel.onchange = async () => {
+    const seq = ++loadSeq;
     const loaded = await fetchSample(sampleSel.value);
-    controller.setPlan(loaded);
+    if (seq === loadSeq) controller.setPlan(loaded);
   };
   floorSel.onchange = () => scene?.setFloor(floorSel.value);
   undoBtn.onclick = () => controller.undo();
@@ -326,14 +317,17 @@ export async function bootStudio() {
   fileInput.onchange = async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
+    fileInput.value = '';
+    const seq = ++loadSeq;
     try {
-      const text = await file.text();
-      const { plan } = parsePlanAuto(text);
+      const { plan, validation } = await readPlanFile(file);
+      if (seq !== loadSeq) return;
+      if (!validation.normalized) throw new Error(validation.errors[0]?.message || 'Invalid plan');
+      sampleSel.selectedIndex = -1;
       controller.setPlan(plan);
     } catch (err) {
-      alert(`导入失败 Import failed: ${err.message}`);
+      if (seq === loadSeq) alert(`导入失败 Import failed: ${err.message}`);
     }
-    fileInput.value = '';
   };
 
   applyTheme(currentTheme);
@@ -343,16 +337,13 @@ export async function bootStudio() {
   // Automation / screenshot hook
   window.__HOUSE_STUDIO__ = {
     loadPlan(plan) {
+      ++loadSeq;
+      sampleSel.selectedIndex = -1;
       controller.setPlan(plan);
-      scene?.setPlan(plan, { keepCamera: false });
-      renderUI();
     },
     async loadSample(id) {
       sampleSel.value = id;
-      const p = await fetchSample(id);
-      controller.setPlan(p);
-      scene?.setPlan(p, { keepCamera: false });
-      renderUI();
+      await sampleSel.onchange();
     },
     setTheme(t) { applyTheme(t); },
     setView(v) { applyView(v, true); },

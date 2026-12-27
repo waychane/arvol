@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Control your smart home lights from an interactive 3D floor plan on your Home Assistant dashboard — with a built-in **AI-driven 3D Floor Plan Studio**. Send a residential floor plan image to any vision-capable MCP AI client and watch your interactive 3D home build, refine, validate, bind to Home Assistant lights, and publish live right inside Home Assistant.
+Select a light on a 3D floor plan, adjust its brightness, or focus on a room in Home Assistant. Start with a sample, import your own plan in the sidebar Studio, or use an MCP client to draft one from an image.
 
-This project is an independent adaptation of [House Control by 0xProbability](https://github.com/0xProbabillity/house-control), maintained by waychane under the MIT License. All existing Dashboard card configs, Studio demo mode, and lighting bindings remain 100% backward compatible.
+This project is an independent adaptation of [House Control by 0xProbability](https://github.com/0xProbabillity/house-control), maintained by waychane under the MIT License.
 
 <!-- ha-marketplace:exclude-start -->
 [![Open House Control in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
@@ -12,24 +12,22 @@ This project is an independent adaptation of [House Control by 0xProbability](ht
 Use the button above for Home Assistant 2026.11 or later. On earlier versions with HACS installed, [open House Control in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration).
 <!-- ha-marketplace:exclude-end -->
 
-<img src="docs/screenshots/apt_100m2_iso.png" width="900" alt="100m² 3-bedroom architectural 3D floor plan in House Control Studio">
+<img src="docs/screenshots/controls.png" width="900" alt="Apartment example with 3D light markers, room navigation and a brightness dial">
 
-[Architectural Theme](docs/screenshots/theme_architectural.png) · [Night Theme](docs/screenshots/theme_night.png) · [160㎡ Irregular Residence](docs/screenshots/apt_160m2_iso.png) · [Mobile View](docs/screenshots/apt_100m2_mobile.png) · [Classic Lighting Card](docs/screenshots/classic_preview.png) · [Credits & Notices](THIRD_PARTY_NOTICES.md)
-
----
-
-## Key Capabilities (v0.4.0 All-in-One Native HA Experience)
-
-- **Single Integration, Zero-YAML Setup & Online Updates**: Install once via HA Marketplace / HACS as an **Integration**. It automatically bundles and registers the `<ha-house-control>` 3D card, visual `<ha-house-control-editor>`, admin sidebar **3D Studio**, and **18 official HA LLM/MCP tools** — no Node.js on your HA host, no manual `/local/` resources, no YAML required.
-- **Built-in HA Sidebar 3D Studio (Real-Time Sync)**: Open **House Control** from the Home Assistant sidebar to copy a ready-to-use AI prompt, watch 3D updates stream live via `house_control_plan_updated` events as your AI models, overlay a local-only floor plan reference image (stays strictly in browser memory), nudge/rotate/resize furniture, calibrate scale, review drafts, publish, or roll back revisions.
-- **Native Home Assistant MCP Server Integration (18 Tools)**: Implements Home Assistant's official LLM API (`llm.API` + `async_get_tools`) so HA's built-in **Model Context Protocol Server** (`mcp_server`) exposes plan creation, atomic natural-language edits (e.g. *"expand master bedroom 30cm east"*), validation, auto-repair, pure-Python 2D Top & 3D Isometric SVG previews, undo/discard, publishing, and bilingual HA registry binding suggestions directly to Claude, Cursor, Codex, or HA Assist.
-- **True Three.js 3D Architecture & 34 Minimalist Furniture Models**: Supports rectangular, L-shaped, and arbitrary simple polygon rooms, angled walls, automatic shared-wall deduplication (zero Z-fighting), real door/window/balcony/bay-window cutouts, multi-floor slabs, and camera-aware cutaway walls across three Scandinavian architectural themes: `natural`, `architectural`, and `night`.
-- **Visual Card Editor & One-Click Light Binding**: Automatically suggests CN/EN HA Area and light entity bindings for admin approval. Add the card visually from any dashboard and pick your plan and theme from dropdowns — published updates refresh every dashboard automatically.
-- **Privacy & Safety First**: Runs 100% on your own Home Assistant instance with no commercial AI API keys and zero external image uploads. AI writes always land in drafts, publishing requires admin confirmation (`confirm: true`), and spatial `DeviceAnchor`s are strictly isolated from active HA entity bindings.
+[Architectural Theme](docs/screenshots/theme_architectural.png) · [Night Theme](docs/screenshots/theme_night.png) · [160㎡ Irregular Residence](docs/screenshots/apt_160m2_iso.png) · [Mobile View](docs/screenshots/controls-mobile.png) · [Classic Lighting Card](docs/screenshots/classic_preview.png) · [Credits & Notices](THIRD_PARTY_NOTICES.md)
 
 ---
 
-## 5-Minute Quick Start
+## Using the lighting controls
+
+- Select a marker on the plan or a light name in the list. Use the power button or a list switch to toggle it. For dimmable lights, drag the dial and release to send one brightness command.
+- Filter by room along the bottom. Choose **All** for the whole floor and tap the compass to reset the camera. The toolbar switches between 3D, top view and light or dark appearance. On devices with a side inset, the Studio **…** menu offers a choice of canvas widths.
+- Studio and cards using schema 1.0 plans share the new controls. The classic demo keeps its original layout. Saved plans without bindings display the model only. Screenshots show a public sample with simulated lights.
+- Home Assistant stores plans and entity bindings separately. Importing a plan sends no device commands. Local underlays stay in the browser. Images you send to an AI client are handled by that service.
+
+---
+
+## Quick start
 
 ### Step 1: Install House Control (All-in-One Integration)
 
@@ -48,14 +46,14 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 
 ### Step 3: Send a Floor Plan Image to AI & Watch It Build Live
 
-1. Open **House Control** in the HA sidebar and click **Copy AI Prompt**.
+1. Open **House Control** in the sidebar. Choose **… → Edit floor plan**, then **Copy AI Prompt**. On narrow screens, open **…** again in the editor toolbar.
 2. Paste the prompt into your AI client along with your residential floor plan image.
 3. The AI calls `house_control__*` tools to draft, validate, inspect 2D/3D SVG previews, and refine the model — while your **HA sidebar 3D Studio refreshes live on every step**.
 4. Refine naturally in chat (e.g. *"expand the master bedroom 30cm to the right"*, *"change the balcony opening to a floor-to-ceiling sliding door"*, *"rotate the sofa 90° and switch all floors to light oak"*), or fine-tune furniture and scale directly in the sidebar. Click **Publish** when satisfied.
 
 ### Step 4: Bind HA Lights & Add the Dashboard Card Visually
 
-1. In the sidebar Studio, open the **Bindings** tab, click **Suggest HA Bindings**, review the matched rooms and lights, and click **Save Bindings**.
+1. In Studio, choose **… → Edit floor plan**, open the **Bindings** tab, click **Suggest HA Bindings**, review the matched rooms and lights, and click **Save Bindings**.
 2. On any Home Assistant dashboard, click **Edit Dashboard → Add Card → House Control**.
 3. Pick your published floor plan and preferred theme in the visual editor — no YAML needed!
 
@@ -63,8 +61,14 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 
 ## Online Upgrade & Uninstall
 
-### Online Upgrade
-Whenever a new GitHub Release (e.g. `v0.4.1`) is published, Home Assistant automatically notifies you under **Settings → Updates** (or HACS). Click **Update**, restart Home Assistant, and refresh your browser — the backend integration, MCP tools, sidebar Studio, and dashboard card update together.
+### Update and rollback
+**Before upgrading a dashboard with a draft-only plan**, enable **Show unpublished draft** in the card editor (`show_draft: true`) or publish the plan in Studio. Cards with a `plan_id` load only the published version by default. Preview uses the draft when one exists. A failed request never switches to a draft or the demo. If the card reports **No valid bindings**, check the light anchors for that version in Studio.
+
+1. Back up Home Assistant. Check **Settings → Updates** or HACS for this custom repository. It may take time for update information to refresh.
+2. Update the entire integration, restart HA and reload the browser or reopen the app. For manual installs copy all of `custom_components/house_control/`, including `frontend/shared-*.js`. The integration registers the card automatically.
+3. To roll back, preserve any new edits first, then restore the previous integration and its matching pre-upgrade backup.
+
+**Custom MCP clients** should read `metadata.revision` before replacing an existing draft. Pass it as `expected_revision` in HA or `expectedRevision` in standalone Node MCP. On `REVISION_CONFLICT`, reload the plan and reconcile your edits.
 
 ### Uninstall
 1. Remove **House Control 3D Floor Plan** under **Settings → Devices & services**.
@@ -76,8 +80,8 @@ Whenever a new GitHub Release (e.g. `v0.4.1`) is published, Home Assistant autom
 <details>
 <summary>Advanced / Developer Mode: Offline Studio, YAML Config & Standalone Node MCP Server</summary>
 
-### Manual YAML Card Config (Backward Compatible)
-In addition to the visual card editor, YAML config, zero-config Studio demo mode, and legacy inline `plan:` configs remain 100% supported:
+### Manual YAML Card Config
+The following example uses a saved plan. The built-in demo and inline `plan:` configurations also remain available.
 
 ```yaml
 type: custom:ha-house-control

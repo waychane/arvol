@@ -2,9 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-在 Home Assistant 仪表盘上交互控制 3D 智能家居灯光，并内置 **AI 驱动的 3D 户型建模工作台** —— 只需将一张普通户型平面图发给支持 MCP 的视觉 AI，即可在 Home Assistant 侧边栏中实时看到 3D 户型生成、自然语言微调、一键绑定灯光实体并发布到仪表盘。
+在 Home Assistant 的 3D 户型图上选灯、调光、切换房间。可以直接打开示例，也可以在侧边栏工作台里导入户型，或用支持 MCP 的 AI 客户端从平面图生成草稿。
 
-本项目基于 [0xProbability 的 House Control](https://github.com/0xProbabillity/house-control) 独立移植与扩展，由 waychane 以 MIT 许可维护。完全向后兼容原有仪表盘卡片配置、演示模式与灯光绑定。
+本项目基于 [0xProbability 的 House Control](https://github.com/0xProbabillity/house-control) 独立移植与扩展，由 waychane 以 MIT 许可维护。
 
 <!-- ha-marketplace:exclude-start -->
 [![在你的 Home Assistant 中打开 House Control 的 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
@@ -12,24 +12,22 @@
 Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版 HA 已安装 HACS 的用户请使用 [HACS 入口](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)。
 <!-- ha-marketplace:exclude-end -->
 
-<img src="docs/screenshots/apt_100m2_iso.png" width="900" alt="House Control 3D Studio 100㎡ 三室两厅自然原木主题效果">
+<img src="docs/screenshots/controls.png" width="900" alt="示例公寓的 3D 灯位、房间导航和亮度旋钮">
 
-[纯白建筑模型主题](docs/screenshots/theme_architectural.png) · [简约夜间主题](docs/screenshots/theme_night.png) · [160㎡ 不规则大户型](docs/screenshots/apt_160m2_iso.png) · [手机端布局](docs/screenshots/apt_100m2_mobile.png) · [经典灯光卡片](docs/screenshots/classic_preview.png) · [开源许可与第三方署名](THIRD_PARTY_NOTICES.md)
-
----
-
-## 核心体验（v0.4.0 原生一体化）
-
-- **单集成一键安装与在线更新**：在 HA Marketplace / HACS 中安装一个集成即可，自动注册 3D 仪表盘卡片、可视化卡片配置器、侧边栏 3D 工作台与官方 MCP / LLM 工具，无需安装 Node.js、无需手写 YAML、无需手动添加 `/local/` 资源。
-- **内置侧边栏 3D 工作台（实时同步）**：打开 HA 左侧「**House Control**」，支持一键复制 AI 建模提示词、AI 建模时 WebSocket 实时自动刷新 3D 画面、本地户型图底图叠加核对（图片仅留存在浏览器内存，不上传服务器）、轻量化拖拽/旋转/缩放/比例校准、草稿审核发布与历史版本回滚。
-- **接入 Home Assistant 官方 MCP Server（18 个原生工具）**：原生实现 HA 官方 LLM API，在 HA 内置的 **Model Context Protocol Server** 中直接向 Claude、Cursor、Codex、HA Assist 等 AI 暴露创建、批量原子修改（如“把主卧向右扩大 30cm”）、校验、自动修复、2D 俯视 / 3D 等轴 SVG 预览、撤销、发布和区域/实体匹配建议工具。
-- **真实 Three.js 三维建筑与 34 类极简家具**：支持矩形、L 形及任意简单多边形房间、非直角斜墙、共享墙体自动去重合并（无 Z-fighting）、门窗真实开洞（普通门/双开门/推拉门/落地窗/飘窗/阳台护栏）、多楼层与视角自动避让前墙；内置 `natural`（自然原木）、`architectural`（纯白建筑）、`night`（简约夜间）三种主题。
-- **零 YAML 可视化卡片配置 + 一键灯光绑定**：自动按中英文及别名匹配 HA 区域和灯具，管理员一键确认后即刻生效；添加仪表盘卡片时下拉选择户型和主题即可，后续发布或修改绑定自动实时刷新。
-- **隐私与安全优先**：全部运行在用户自有 Home Assistant 中，无需商业 AI API Key；AI 写入默认进入草稿，正式发布需管理员显式确认；设备锚点与真实 HA 控制绑定严格分离，导入外部户型绝不自动触发任何 HA 服务。
+[纯白建筑模型主题](docs/screenshots/theme_architectural.png) · [简约夜间主题](docs/screenshots/theme_night.png) · [160㎡ 不规则大户型](docs/screenshots/apt_160m2_iso.png) · [手机端布局](docs/screenshots/controls-mobile.png) · [经典灯光卡片](docs/screenshots/classic_preview.png) · [开源许可与第三方署名](THIRD_PARTY_NOTICES.md)
 
 ---
 
-## 5 分钟上手指南
+## 使用灯光面板
+
+- 在户型图上点灯位，或点列表中的灯名来选灯。按电源键或列表开关控制通断。支持调光的灯可以拖动旋钮，松手时发送一次亮度指令。
+- 底栏按房间筛选。选择「全部」回到整层，点指南针重置视角。用上方按钮切换立体、俯视和深浅外观。设备有侧边安全区时，可在工作台的「⋯」菜单切换画布宽度。
+- 工作台和使用 1.0 格式户型的卡片共用新界面。经典演示卡片保留原有布局。未绑定灯具的已保存户型只展示模型。截图使用公开示例户型和模拟灯态。
+- 户型和灯具绑定分别保存在 HA。导入户型不会自动控制设备。图片底图在本地显示，另行发送给 AI 客户端的图片由相应服务处理。
+
+---
+
+## 快速上手
 
 ### 第 1 步：安装 House Control（一体化集成）
 
@@ -48,7 +46,7 @@ Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版
 
 ### 第 3 步：发户型图给 AI，在侧边栏实时看 3D 成型
 
-1. 打开 HA 左侧边栏的 **House Control** 3D 工作台，点击右上角 **「复制 AI 提示词」**。
+1. 打开 HA 侧边栏的 **House Control**，点 **⋯ → 编辑户型**，再选 **复制 AI 提示词**。窄屏上可在编辑工具栏的 **⋯** 菜单中找到它。
 2. 在 AI 客户端里粘贴提示词并上传你的住宅户型平面图。
 3. AI 会自动调用 `house_control__*` 工具创建草稿、校验几何、查看 2D/3D 预览并迭代修正；**你在 HA 侧边栏工作台里可以实时看到 3D 户型自动刷新**。
 4. 直接用自然语言让 AI 继续微调，例如：
@@ -59,7 +57,7 @@ Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版
 
 ### 第 4 步：一键绑定 HA 灯光并添加到仪表盘
 
-1. 在侧边栏工作台切到 **「设备绑定」** 标签页，点击 **「自动匹配 HA 实体」**，核对 AI 建议的房间 ↔ HA 区域与灯具实体映射，点击 **「保存绑定」**。
+1. 在工作台选择 **⋯ → 编辑户型**，切到 **「设备绑定」** 标签页，点击 **「自动匹配 HA 实体」**，核对 AI 建议的房间 ↔ HA 区域与灯具实体映射，点击 **「保存绑定」**。
 2. 打开任意 Home Assistant 仪表盘 → **编辑仪表盘 → 添加卡片** → 搜索 **House Control**。
 3. 在可视化配置面板中直接下拉选择刚才发布的户型与视觉主题（无需手写 YAML），点击保存即可开始 3D 控灯！
 
@@ -67,8 +65,14 @@ Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版
 
 ## 在线更新与卸载
 
-### 在线更新
-以后每次发布新的 GitHub Release（例如 `v0.4.1`），Home Assistant 都会在 **设置 → 更新**（或 HACS）中自动推送升级提醒。点击一键更新、重启 HA 并刷新浏览器即可同时升级后端、MCP 工具、侧边栏工作台与仪表盘卡片。
+### 更新与回退
+**升级前请检查仅有草稿的户型。** 如果希望继续在仪表盘预览，请在卡片编辑器中勾选「优先显示未发布草稿」（`show_draft: true`），也可以先在工作台发布户型。指定了 `plan_id` 的卡片默认只读取发布版。开启预览后，有草稿时优先显示草稿。加载失败时不会自动切换到草稿或演示户型。若提示「没有有效绑定」，请在工作台核对当前版本的灯位。
+
+1. 先备份 Home Assistant。通过 **设置 → 更新** 或 HACS 查看此自定义仓库的可用版本。仓库刷新可能需要一些时间。
+2. 更新整个集成，重启 HA 并刷新浏览器或重新打开 App。手动安装时，请完整复制 `custom_components/house_control/`，包括 `frontend/shared-*.js`。已安装集成时，无需额外注册独立卡片。
+3. 如需回退，恢复上一版完整集成和匹配的升级前备份。先保留升级后新增的户型编辑，以免恢复备份时丢失。
+
+**自行调用 MCP 的用户**请先读取户型的 `metadata.revision`。替换已有户型的完整草稿时，HA 需要 `expected_revision`，独立 Node MCP 需要 `expectedRevision`。遇到 `REVISION_CONFLICT` 时重新读取并合并修改。
 
 ### 卸载
 1. 在 **设置 → 设备与服务** 中删除 **House Control 3D Floor Plan** 集成。
@@ -80,8 +84,8 @@ Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版
 <details>
 <summary>高级 / 开发者选项：离线本地预览、手动 YAML 配置与独立 Node MCP Server</summary>
 
-### 手动 YAML 卡片配置（向后兼容）
-除可视化配置器外，仍完全支持 YAML 配置、零配置 Studio 演示模式及旧版内联 `plan:` 格式：
+### 手动 YAML 卡片配置
+下面的示例使用已保存的户型。卡片也支持零配置演示模式及旧版内联 `plan:` 格式。
 
 ```yaml
 type: custom:ha-house-control

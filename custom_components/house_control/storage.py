@@ -6,6 +6,7 @@ or binding changes so both the HA Sidebar Studio and `<ha-house-control>` cards 
 
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
 import re
@@ -32,11 +33,29 @@ def _assert_safe_id(value: str, label: str = "plan_id") -> None:
         raise ValueError(f"Invalid {label}: {value!r}")
 
 
+class RevisionConflict(ValueError):
+    """A newer edit exists than the caller reviewed."""
+
+
+def _revision(plan: dict[str, Any] | None) -> int:
+    value = ((plan or {}).get("metadata") or {}).get("revision")
+    return value if type(value) is int and value > 0 else 0
+
+
+def _binding_ids(plan: dict[str, Any]) -> tuple[set[str], set[str]]:
+    rooms, lights = set(), set()
+    for floor in plan.get("floors", []):
+        rooms.update(r["id"] for r in floor.get("rooms", []) if isinstance(r.get("id"), str))
+        lights.update(a["id"] for a in floor.get("deviceAnchors", []) if a.get("kind") == "light" and isinstance(a.get("id"), str))
+    return rooms, lights
+
+
 class HouseControlStore:
     """Separates published plans, drafts, revision snapshots, undo history, and entity bindings."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self._hass = hass
+        self._lock = asyncio.Lock()
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._data: dict[str, Any] = {
             "published": {},
@@ -53,8 +72,35 @@ class HouseControlStore:
                 if isinstance(loaded.get(key), dict):
                     self._data[key] = loaded[key]
 
-    async def _async_persist(self, plan_id: str | None = None, action: str = "updated") -> None:
-        await self._store.async_save(self._data)
+            # Older versions reused rev_0031 once the bounded history filled.
+            # Preserve the first occurrence and give later snapshots distinct IDs.
+            for history in self._data["revisions"].values():
+                last = 0
+                for rec in history:
+                    match = re.fullmatch(r"rev_([0-9]{1,16})", str(rec.get("revisionId", "")))
+                    number = int(match[1]) if match else 0
+                    last = max(last + 1, number)
+                    rec["revisionId"] = f"rev_{last:04d}"
+
+    def _begin(self, plan_id: str, expected_revision: int | None = None) -> dict[str, Any]:
+        """Copy the affected collections under the write lock. Plans are immutable snapshots."""
+        _assert_safe_id(plan_id)
+        current = self._data["drafts"].get(plan_id) or self._data["published"].get(plan_id)
+        if expected_revision is not None and (
+            type(expected_revision) is not int or expected_revision != _revision(current)
+            or (expected_revision == 0 and current is not None)
+        ):
+            raise RevisionConflict(f"Expected revision {expected_revision}, current revision {_revision(current)}. Reload the current plan and pass its revision before saving.")
+        data = {key: records.copy() for key, records in self._data.items()}
+        for key in ("revisions", "undo"):
+            if plan_id in data[key]:
+                data[key][plan_id] = data[key][plan_id].copy()
+        return data
+
+    async def _async_persist(self, data: dict[str, Any], plan_id: str, action: str) -> None:
+        # Failed writes must not be visible to readers or announced as updates.
+        await self._store.async_save(data)
+        self._data = data
         bus = getattr(self._hass, "bus", None)
         if bus is not None and hasattr(bus, "async_fire"):
             bus.async_fire(
@@ -148,34 +194,50 @@ class HouseControlStore:
                 "updatedAt": now,
             },
         }
-        return await self.async_save_draft(plan_id, plan, reason="create_plan")
+        return await self.async_save_draft(plan_id, plan, reason="create_plan", expected_revision=0)
 
-    async def async_save_draft(self, plan_id: str, raw_plan: dict[str, Any], reason: str = "save_draft") -> dict[str, Any]:
-        _assert_safe_id(plan_id)
-        plan = sanitize_plan(deepcopy(raw_plan))
-        plan["id"] = plan_id
-        plan.setdefault("schemaVersion", SCHEMA_VERSION)
-        plan.setdefault("units", "m")
-
-        prev = self._data["drafts"].get(plan_id) or self._data["published"].get(plan_id)
-        if prev is not None:
-            stack = self._data["undo"].setdefault(plan_id, [])
-            stack.append(deepcopy(prev))
-            if len(stack) > MAX_UNDO_PER_PLAN:
+    async def async_save_draft(
+        self, plan_id: str, raw_plan: dict[str, Any], reason: str = "save_draft", *, expected_revision: int | None = None,
+    ) -> dict[str, Any]:
+        async with self._lock:
+            data = self._begin(plan_id, expected_revision)
+            plan = sanitize_plan(raw_plan)
+            if not isinstance(plan, dict) or not isinstance(plan.get("metadata", {}), dict):
+                raise ValueError("Floor plan and metadata must be objects.")
+            plan["id"] = plan_id
+            plan.setdefault("schemaVersion", SCHEMA_VERSION)
+            plan.setdefault("units", "m")
+            # Geometric errors are editable. Malformed collections cannot be loaded by Studio.
+            invalid = next((i for i in validate_plan(plan)["errors"] if i["code"] in {
+                "MISSING_FLOORS", "INVALID_FLOOR", "INVALID_COLLECTION", "INVALID_OBJECT", "INVALID_ROOM",
+            }), None)
+            if invalid:
+                raise ValueError(f"{invalid['path']}: {invalid['message']}")
+            prev = data["drafts"].get(plan_id) or data["published"].get(plan_id)
+            if prev is not None:
+                stack = data["undo"].setdefault(plan_id, [])
+                stack.append(prev)
                 del stack[:-MAX_UNDO_PER_PLAN]
+            return await self._save_snapshot(data, plan_id, plan, reason, "draft_saved")
 
-        prev_rev = int(((prev or {}).get("metadata") or {}).get("revision") or 0)
+    async def _save_snapshot(
+        self, data: dict[str, Any], plan_id: str, plan: dict[str, Any], reason: str, action: str,
+    ) -> dict[str, Any]:
+        history = data["revisions"].get(plan_id, [])
+        prev = data["drafts"].get(plan_id) or data["published"].get(plan_id)
+        latest = max((_revision(r["plan"]) for r in history), default=0)
         meta = plan.setdefault("metadata", {})
-        meta["revision"] = max(prev_rev + 1, int(meta.get("revision") or 1))
+        # Imported metadata belongs to its source, never to this store's sequence.
+        meta["revision"] = max(latest, _revision(prev)) + 1
         meta["updatedAt"] = datetime.now(timezone.utc).isoformat()
-
-        self._data["drafts"][plan_id] = plan
-        rev_id = self._record_revision(plan_id, plan, reason)
-        await self._async_persist(plan_id, action="draft_saved")
+        data["drafts"][plan_id] = plan
+        rev_id = self._record_revision(data, plan_id, plan, reason)
+        await self._async_persist(data, plan_id, action)
         return {"plan": deepcopy(plan), "revision": meta["revision"], "revisionId": rev_id}
 
-    async def async_publish_plan(self, plan_id: str, *, confirm: bool = False) -> dict[str, Any]:
-        _assert_safe_id(plan_id)
+    async def async_publish_plan(
+        self, plan_id: str, *, confirm: bool = False, expected_revision: int | None = None,
+    ) -> dict[str, Any]:
         if confirm is not True:
             return {
                 "published": False,
@@ -184,41 +246,48 @@ class HouseControlStore:
                     "message": "Publishing requires explicit user confirmation (confirm=true).",
                 },
             }
-        draft = self._data["drafts"].get(plan_id)
-        if not draft:
-            return {"published": False, "error": {"code": "NO_DRAFT", "message": f"No draft exists for '{plan_id}'."}}
-        validation = validate_plan(draft)
-        if not validation["valid"]:
-            return {"published": False, "error": {"code": "VALIDATION_FAILED", "message": "Fix validation errors before publishing."}, "validation": validation}
+        async with self._lock:
+            try:
+                data = self._begin(plan_id, expected_revision)
+            except RevisionConflict as err:
+                return {"published": False, "error": {"code": "REVISION_CONFLICT", "message": str(err)}}
+            draft = data["drafts"].get(plan_id)
+            if not draft:
+                return {"published": False, "error": {"code": "NO_DRAFT", "message": f"No draft exists for '{plan_id}'."}}
+            validation = validate_plan(draft)
+            if not validation["valid"]:
+                return {"published": False, "error": {"code": "VALIDATION_FAILED", "message": "Fix validation errors before publishing."}, "validation": validation}
 
-        pub = deepcopy(draft)
-        meta = pub.setdefault("metadata", {})
-        meta["revision"] = int(meta.get("revision") or 0) + 1
-        meta["updatedAt"] = datetime.now(timezone.utc).isoformat()
-        self._data["published"][plan_id] = pub
-        self._data["drafts"].pop(plan_id, None)
-        self._data["undo"].pop(plan_id, None)
-        rev_id = self._record_revision(plan_id, pub, "publish")
-        await self._async_persist(plan_id, action="published")
-        return {"published": True, "planId": plan_id, "revision": meta["revision"], "revisionId": rev_id}
+            pub = deepcopy(draft)
+            meta = pub.setdefault("metadata", {})
+            history = data["revisions"].get(plan_id, [])
+            latest = max((_revision(r["plan"]) for r in history), default=0)
+            meta["revision"] = max(latest, _revision(draft)) + 1
+            meta["updatedAt"] = datetime.now(timezone.utc).isoformat()
+            data["published"][plan_id] = pub
+            data["drafts"].pop(plan_id, None)
+            data["undo"].pop(plan_id, None)
+            rev_id = self._record_revision(data, plan_id, pub, "publish")
+            await self._async_persist(data, plan_id, "published")
+            return {"published": True, "planId": plan_id, "revision": meta["revision"], "revisionId": rev_id}
 
-    async def async_discard_draft(self, plan_id: str) -> dict[str, Any]:
-        _assert_safe_id(plan_id)
-        existed = self._data["drafts"].pop(plan_id, None) is not None
-        self._data["undo"].pop(plan_id, None)
-        if existed:
-            await self._async_persist(plan_id, action="draft_discarded")
-        return {"discarded": existed, "planId": plan_id}
+    async def async_discard_draft(self, plan_id: str, *, expected_revision: int | None = None) -> dict[str, Any]:
+        async with self._lock:
+            data = self._begin(plan_id, expected_revision)
+            existed = data["drafts"].pop(plan_id, None) is not None
+            data["undo"].pop(plan_id, None)
+            if existed:
+                await self._async_persist(data, plan_id, "draft_discarded")
+            return {"discarded": existed, "planId": plan_id}
 
-    async def async_undo_draft(self, plan_id: str) -> dict[str, Any]:
-        _assert_safe_id(plan_id)
-        stack = self._data["undo"].get(plan_id) or []
-        if not stack:
-            raise ValueError(f"No undo history for draft '{plan_id}'.")
-        restored = stack.pop()
-        self._data["drafts"][plan_id] = restored
-        await self._async_persist(plan_id, action="draft_undone")
-        return {"plan": deepcopy(restored), "remainingUndo": len(stack)}
+    async def async_undo_draft(self, plan_id: str, *, expected_revision: int | None = None) -> dict[str, Any]:
+        async with self._lock:
+            data = self._begin(plan_id, expected_revision)
+            stack = data["undo"].get(plan_id) or []
+            if not stack:
+                raise ValueError(f"No undo history for draft '{plan_id}'.")
+            saved = await self._save_snapshot(data, plan_id, deepcopy(stack.pop()), "undo", "draft_undone")
+            return {**saved, "remainingUndo": len(stack)}
 
     def list_revisions(self, plan_id: str) -> list[dict[str, Any]]:
         _assert_safe_id(plan_id)
@@ -233,11 +302,11 @@ class HouseControlStore:
             for r in reversed(revs)
         ]
 
-    async def async_restore_revision(self, plan_id: str, revision_id: str) -> dict[str, Any]:
+    async def async_restore_revision(self, plan_id: str, revision_id: str, *, expected_revision: int | None = None) -> dict[str, Any]:
         _assert_safe_id(plan_id)
         for rec in self._data["revisions"].get(plan_id) or []:
             if rec["revisionId"] == revision_id:
-                return await self.async_save_draft(plan_id, rec["plan"], reason=f"restore:{revision_id}")
+                return await self.async_save_draft(plan_id, rec["plan"], reason=f"restore:{revision_id}", expected_revision=expected_revision)
         raise ValueError(f"Revision '{revision_id}' not found for plan '{plan_id}'.")
 
     def get_bindings(self, plan_id: str) -> dict[str, Any]:
@@ -249,21 +318,43 @@ class HouseControlStore:
             )
         )
 
-    async def async_save_bindings(self, plan_id: str, area_bindings: dict[str, str], entity_bindings: dict[str, str]) -> dict[str, Any]:
-        _assert_safe_id(plan_id)
-        record = {
-            "planId": plan_id,
-            "areaBindings": dict(area_bindings),
-            "entityBindings": dict(entity_bindings),
-            "updatedAt": datetime.now(timezone.utc).isoformat(),
-        }
-        self._data["bindings"][plan_id] = record
-        await self._async_persist(plan_id, action="bindings_saved")
-        return deepcopy(record)
+    def bindings_for_plan(self, plan_id: str, plan: dict[str, Any]) -> dict[str, Any]:
+        """A draft and the published plan can refer to different light anchors."""
+        bindings = self.get_bindings(plan_id)
+        rooms, lights = _binding_ids(plan)
+        # Distinguish a plan with no bindings from one whose mappings all
+        # belong to other revisions. Do not expose their anchor or entity IDs.
+        had_lights = bool(bindings["entityBindings"])
+        for key, keys in (("areaBindings", rooms), ("entityBindings", lights)):
+            bindings[key] = {k: v for k, v in bindings[key].items() if k in keys}
+        bindings["hasStaleBindings"] = had_lights and not bindings["entityBindings"]
+        return bindings
 
-    def _record_revision(self, plan_id: str, plan: dict[str, Any], reason: str) -> str:
-        revs = self._data["revisions"].setdefault(plan_id, [])
-        rev_id = f"rev_{len(revs) + 1:04d}"
+    async def async_save_bindings(self, plan_id: str, area_bindings: dict[str, str], entity_bindings: dict[str, str]) -> dict[str, Any]:
+        async with self._lock:
+            data = self._begin(plan_id)
+            plan = data["drafts"].get(plan_id) or data["published"].get(plan_id)
+            if not plan:
+                raise ValueError(f"Plan '{plan_id}' not found.")
+            rooms, lights = _binding_ids(plan)
+            if not rooms.issuperset(area_bindings) or not lights.issuperset(entity_bindings):
+                raise ValueError("Unknown room or light anchor. Save the draft before binding devices.")
+            if not all(isinstance(v, str) and re.fullmatch(r"(?:light|switch)\.[a-z0-9_]+", v) for v in entity_bindings.values()):
+                raise ValueError("Only light and switch entity IDs can be bound to light anchors.")
+            record = self.get_bindings(plan_id)
+            for key, keys, values in (("areaBindings", rooms, area_bindings), ("entityBindings", lights, entity_bindings)):
+                # Keep mappings for anchors missing from this draft (e.g. still live on a dashboard).
+                record[key] = {k: v for k, v in record[key].items() if k not in keys} | values
+            record["updatedAt"] = datetime.now(timezone.utc).isoformat()
+            data["bindings"][plan_id] = record
+            await self._async_persist(data, plan_id, "bindings_saved")
+            return self.bindings_for_plan(plan_id, plan)
+
+    @staticmethod
+    def _record_revision(data: dict[str, Any], plan_id: str, plan: dict[str, Any], reason: str) -> str:
+        revs = data["revisions"].setdefault(plan_id, [])
+        sequence = int(revs[-1]["revisionId"].removeprefix("rev_")) + 1 if revs else 1
+        rev_id = f"rev_{sequence:04d}"
         revs.append(
             {
                 "revisionId": rev_id,

@@ -22,6 +22,7 @@ from .const import (
 
 ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 FORBIDDEN_KEYS = {"__proto__", "constructor", "prototype", "link", "tuya", "stream", "bindings"}
+ANCHOR_KINDS = ("light", "switch", "climate", "cover", "sensor", "binary_sensor", "media_player", "vacuum", "camera", "fan")
 DECORATIVE_TYPES = {"plant", "vase", "decor", "book", "artwork"}
 
 FURNITURE_CATALOG_SUMMARY: dict[str, dict[str, Any]] = {
@@ -67,6 +68,8 @@ def sanitize_plan(value: Any, depth: int = 0) -> Any:
     """Strip prototype-pollution keys and embedded live device links from untrusted input."""
     if depth > 24:
         raise ValueError("Input nesting depth exceeds maximum allowed limit (24).")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Numeric values must be finite.")
     if isinstance(value, list):
         return [sanitize_plan(v, depth + 1) for v in value]
     if isinstance(value, dict):
@@ -86,7 +89,7 @@ def _is_point2d(pt: Any) -> bool:
     return (
         isinstance(pt, list)
         and len(pt) == 2
-        and all(isinstance(v, (int, float)) and math.isfinite(v) and abs(v) <= 500 for v in pt)
+        and all(type(v) in (int, float) and abs(v) <= 500 for v in pt)
     )
 
 
@@ -235,10 +238,21 @@ def validate_plan(plan: Any) -> dict[str, Any]:
         if not isinstance(height, (int, float)) or not (1.5 <= height <= 10.0):
             add_issue("error", "INVALID_FLOOR_HEIGHT", f"{fpath}.height", f"Floor height {height!r} outside [1.5, 10.0]m.", "Set realistic height (e.g. 2.8).", floor.get("id"))
 
-        rooms = floor.get("rooms") or []
-        walls = floor.get("walls") or []
-        openings = floor.get("openings") or []
-        furniture = floor.get("furniture") or []
+        def objects(key: str) -> list[dict[str, Any]]:
+            items = floor.get(key, [])
+            if not isinstance(items, list):
+                add_issue("error", "INVALID_COLLECTION", f"{fpath}.{key}", f"{key} must be an array.", "Use an array of objects.")
+                return []
+            for idx, obj in enumerate(items):
+                if not isinstance(obj, dict):
+                    add_issue("error", "INVALID_OBJECT", f"{fpath}.{key}[{idx}]", "Expected an object.", "Use an object with an id.")
+            return [obj for obj in items if isinstance(obj, dict)]
+
+        rooms = objects("rooms")
+        walls = objects("walls")
+        openings = objects("openings")
+        furniture = objects("furniture")
+        anchors = objects("deviceAnchors")
         total_rooms += len(rooms)
         total_walls += len(walls)
         total_openings += len(openings)
@@ -277,7 +291,7 @@ def validate_plan(plan: Any) -> dict[str, Any]:
             opath = f"{fpath}.openings[{oi}]"
             if isinstance(op, dict):
                 check_id(op.get("id"), f"{opath}.id", "Opening")
-                if op.get("kind") not in {"door", "window", "opening"}:
+                if op.get("kind") not in ("door", "window", "opening"):
                     add_issue("error", "INVALID_OPENING_KIND", f"{opath}.kind", f"Invalid opening kind {op.get('kind')!r}.", "Use door, window, or opening.", op.get("id"))
 
         for i, item in enumerate(furniture):
@@ -290,8 +304,21 @@ def validate_plan(plan: Any) -> dict[str, Any]:
                 add_issue("error", "INVALID_COORDINATE", f"{ipath}.position", f"Furniture '{item.get('id')}' requires valid [x,z] position.", "Specify [x,z] meters.", item.get("id"))
                 continue
             rid = item.get("roomId")
-            if rid and rid in room_polys and not point_in_polygon(pos, room_polys[rid]):
+            if rid is not None and (not isinstance(rid, str) or rid not in room_polys):
+                add_issue("error", "UNKNOWN_ROOM_REF", f"{ipath}.roomId", "Unknown furniture room.", "Use a valid room on this floor.", item.get("id"))
+            elif rid and not point_in_polygon(pos, room_polys[rid]):
                 add_issue("error", "FURNITURE_OUTSIDE_ASSIGNED_ROOM", ipath, f"Furniture '{item.get('id')}' is outside room '{rid}'.", f"Move furniture inside '{rid}'.", item.get("id"))
+
+        for ai, anchor in enumerate(anchors):
+            path = f"{fpath}.deviceAnchors[{ai}]"
+            check_id(anchor.get("id"), f"{path}.id", "DeviceAnchor")
+            if anchor.get("kind") not in ANCHOR_KINDS:
+                add_issue("error", "INVALID_ANCHOR_KIND", f"{path}.kind", "Unknown anchor kind.", f"Use one of {', '.join(ANCHOR_KINDS)}.")
+            rid = anchor.get("roomId")
+            if not isinstance(rid, str) or rid not in room_polys:
+                add_issue("error", "UNKNOWN_ROOM_REF", f"{path}.roomId", "Unknown device anchor room.", "Use a valid room on this floor.")
+            if not _is_point2d(anchor.get("position")):
+                add_issue("error", "INVALID_COORDINATE", f"{path}.position", "Invalid anchor position.", "Provide [x,z] in meters.")
 
     if total_rooms > MAX_ROOMS:
         add_issue("error", "LIMIT_EXCEEDED", "$.floors", f"Room count {total_rooms} exceeds limit {MAX_ROOMS}.", "Reduce room count.")
@@ -330,6 +357,8 @@ def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
         rooms_out = []
         for r in fl.get("rooms") or []:
             poly = r.get("polygon") or []
+            if not isinstance(poly, list) or not all(_is_point2d(p) for p in poly):
+                poly = []
             b = polygon_bounds(poly) if len(poly) >= 3 else (0.0, 0.0, 0.0, 0.0)
             rooms_out.append(
                 {
@@ -432,7 +461,7 @@ def repair_plan(raw_plan: dict[str, Any], snap_tolerance: float = 0.03) -> dict[
         for ri, r in enumerate(fl["rooms"]):
             ensure_unique(r, f"room_{ri + 1}")
             poly = r.get("polygon") or []
-            if len(poly) >= 3:
+            if isinstance(poly, list) and len(poly) >= 3 and all(_is_point2d(p) for p in poly):
                 before = deepcopy(poly)
                 snapped = [[snap(p[0], pool_x), snap(p[1], pool_z)] for p in poly]
                 # Remove consecutive duplicates
@@ -447,7 +476,7 @@ def repair_plan(raw_plan: dict[str, Any], snap_tolerance: float = 0.03) -> dict[
                 if cleaned != before and len(cleaned) >= 3:
                     r["polygon"] = cleaned
                     repairs.append({"action": "normalize_polygon", "objectId": r["id"]})
-            room_by_id[r["id"]] = r
+                room_by_id[r["id"]] = r
 
         for wi, w in enumerate(fl["walls"]):
             ensure_unique(w, f"wall_{wi + 1}")
@@ -461,7 +490,7 @@ def repair_plan(raw_plan: dict[str, Any], snap_tolerance: float = 0.03) -> dict[
             rid = item.get("roomId")
             room = room_by_id.get(rid) if rid else None
             if not room:
-                for candidate in fl["rooms"]:
+                for candidate in room_by_id.values():
                     if point_in_polygon(pos, candidate.get("polygon") or []):
                         room = candidate
                         item["roomId"] = candidate["id"]
@@ -712,7 +741,7 @@ def apply_operations(
                 aid = op.get("id") or f"{op.get('roomId', 'dev')}_{op.get('kind', 'light')}_{len(fl.setdefault('deviceAnchors', [])) + 1}"
                 entry = {k: v for k, v in op.items() if k not in ("op", "floorId")}
                 entry["id"] = aid
-                fl["deviceAnchors"].append(entry)
+                fl.setdefault("deviceAnchors", []).append(entry)
                 applied.append({"op": kind, "objectId": aid})
             elif kind == "set_floor_material":
                 mat = op.get("material")

@@ -5,9 +5,10 @@ from __future__ import annotations
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 
 from .const import DOMAIN
-from .storage import HouseControlStore
+from .storage import HouseControlStore, RevisionConflict
 from .validation import validate_plan
 
 
@@ -27,7 +28,20 @@ async def async_register_services(hass: HomeAssistant) -> None:
         return validate_plan(plan)
 
     async def handle_discard_draft(call: ServiceCall) -> ServiceResponse:
-        return await _store(hass).async_discard_draft(call.data["plan_id"])
+        # Older HA admin service helpers discard the optional response.
+        # Match HA's admin check while preserving system automation calls.
+        if user_id := call.context.user_id:
+            user = await hass.auth.async_get_user(user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=call.context)
+        try:
+            return await _store(hass).async_discard_draft(
+                call.data["plan_id"], expected_revision=call.data.get("expected_revision")
+            )
+        except RevisionConflict as err:
+            raise ServiceValidationError(f"REVISION_CONFLICT: {err}") from err
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
 
     hass.services.async_register(
         DOMAIN,
@@ -40,6 +54,6 @@ async def async_register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         "discard_draft",
         handle_discard_draft,
-        schema=vol.Schema({vol.Required("plan_id"): str}),
+        schema=vol.Schema({vol.Required("plan_id"): str, vol.Optional("expected_revision"): int}),
         supports_response=SupportsResponse.OPTIONAL,
     )

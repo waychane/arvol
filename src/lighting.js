@@ -80,7 +80,7 @@ function adaptV1ModelForLighting(v1Plan) {
   };
 }
 
-export function prepare(config) {
+export function prepare(config, { saved = false, hasStaleBindings = false } = {}) {
   const { plan = defaultPlan, bindings = {} } = config;
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) throw Error('Expected a floor plan object');
   if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) throw Error('Expected a bindings map');
@@ -100,13 +100,37 @@ export function prepare(config) {
   }
   const links = new Map(Object.entries(bindings));
   const ids = new Set(model.lights.map(l => l.id));
+  // HA stores one binding map per plan. Drafts, older published versions
+  // and restored revisions need not contain exactly the same anchors.
   for (const [id, entity] of links) {
-    if (!ids.has(id)) throw Error('Unknown lamp in bindings: ' + id);
+    if (!ids.has(id)) {
+      if (!saved) throw Error('Unknown lamp in bindings: ' + id);
+      hasStaleBindings = true;
+      links.delete(id);
+      continue;
+    }
     if (typeof entity !== 'string' || !/^(light|switch)\.[a-z0-9_]+$/.test(entity)) {
       throw Error('Expected a light or switch entity for ' + id);
     }
   }
-  return { model, links, demo: links.size === 0, builtin: !config.plan, isV1 };
+  return { model, links, hasStaleBindings, demo: !links.size && !hasStaleBindings, builtin: !config.plan, isV1 };
+}
+
+// Never fall back to an unpublished draft on a failed published-plan request.
+export async function fetchCardPlan(hass, config) {
+  const res = await hass.callWS({
+    type: 'house_control/plans/get', plan_id: config.plan_id,
+    target: config.show_draft === true ? 'auto' : 'published',
+  });
+  if (!res?.plan || (res.source !== 'published' && !(config.show_draft === true && res.source === 'draft'))) {
+    throw Error('Missing published floor plan');
+  }
+  if (!res.bindings) throw Error('Missing floor plan bindings');
+  const plan = prepare(
+    { plan: res.plan, bindings: res.bindings },
+    { saved: true, hasStaleBindings: res.hasStaleBindings === true }
+  );
+  return { plan, source: res.source };
 }
 
 export function readLamp(entity) {

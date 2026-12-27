@@ -26,7 +26,7 @@ No proprietary assets, paid 3D models, paid textures, or license-incompatible co
 | `@modelcontextprotocol/sdk` | `1.32.3` | MIT | Standard Model Context Protocol server/client transports (`stdio`, `StreamableHTTPServerTransport`) in `mcp/` |
 | `ajv` | `8.20.0` | MIT | JSON Schema Draft 2020-12 validation in Node/MCP/tests (`src/model/schema-validator.js`) |
 | `zod` | `4.6.7` | MIT | Runtime MCP tool input schema definitions (`mcp/tools.js`) |
-| `esbuild` *(devDependency)* | `0.27.4` | MIT | Bundling `dist/ha-house-control.js` and `dist/ha-house-control-studio.js` |
+| `esbuild` *(devDependency)* | `0.27.4` | MIT | Bundling the standalone files in `dist/` and the shared HA modules in `custom_components/house_control/frontend/` |
 
 ---
 

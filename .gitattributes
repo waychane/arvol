@@ -1,2 +1,3 @@
-dist/ha-house-control.js linguist-generated=true -whitespace
+dist/*.js linguist-generated=true -whitespace
+custom_components/house_control/frontend/*.js linguist-generated=true -whitespace
 vendor/** linguist-vendored=true

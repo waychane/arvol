@@ -15,10 +15,18 @@ validate_plan:
 
 discard_draft:
   name: Discard floor plan draft
-  description: Discard the active draft of a floor plan without touching the published version.
+  description: Discard the active draft without changing the published version. User calls require administrator access.
   fields:
     plan_id:
       name: Plan ID
       required: true
       selector:
         text:
+    expected_revision:
+      name: Expected revision
+      description: Discard only if the current plan still has this revision.
+      selector:
+        number:
+          mode: box
+          min: 1
+          step: 1

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { prepare, readLamp, command, makeStore, visibleLamps } from '../src/lighting.js';
+import { prepare, fetchCardPlan, readLamp, command, makeStore, visibleLamps } from '../src/lighting.js';
 
 const desk = 'main.desk';
 const entity = 'light.example';
@@ -124,4 +124,46 @@ test('a shared light counts once but remains available in each room and floor', 
   assert.deepEqual(visibleLamps(plan, 'lower', 'two'), [lights[1]]);
   assert.deepEqual(visibleLamps(plan, 'upper'), [lights[2]]);
   assert.equal(visibleLamps({ ...plan, demo: true }, 'lower').length, 3);
+});
+
+test('saved bindings follow the current revision without activating demo lights', async () => {
+  const bindings = { old: 'light.old', [desk]: entity };
+  const current = prepare({ bindings }, { saved: true });
+  assert.equal(current.hasStaleBindings, true);
+  assert.deepEqual([...current.links], [[desk, entity]]);
+  assert.equal(bindings.old, 'light.old');
+  assert.throws(() => prepare({ bindings }), /Unknown lamp/);
+  assert.throws(() => prepare({ bindings: { [desk]: 'lock.front' } }, { saved: true }));
+  const stale = prepare({ bindings: { old: 'light.old' } }, { saved: true });
+  assert.equal(stale.demo, false);
+  assert.deepEqual(visibleLamps(stale), []);
+  const { hass, calls } = fixture();
+  await command(hass, stale.links, desk);
+  assert.deepEqual(calls, []);
+});
+
+test('remote cards require explicit draft preview and never substitute drafts on error', async () => {
+  const config = { plan_id: 'house' };
+  const calls = [];
+  const draft = { source: 'draft', bindings: {}, plan: { rooms: [{ id: 'room', rect: [0, 0, 4, 3] }] } };
+  const hass = { callWS: async query => {
+    calls.push(query.target);
+    if (query.target === 'published') throw Error('not found');
+    return draft;
+  } };
+  await assert.rejects(fetchCardPlan(hass, config), /not found/);
+  assert.deepEqual(calls, ['published']);
+  const preview = await fetchCardPlan(hass, { ...config, show_draft: true });
+  assert.equal(preview.source, 'draft');
+  assert.deepEqual(calls, ['published', 'auto']);
+  await assert.rejects(fetchCardPlan({ callWS: async () => draft }, config), /Missing published/);
+  await assert.rejects(fetchCardPlan(hass, { ...config, show_draft: 'false' }), /not found/);
+  await assert.rejects(fetchCardPlan({ callWS: async () => ({
+    ...draft, source: 'published', bindings: undefined,
+  }) }, config), /Missing floor plan bindings/);
+  const { plan } = await fetchCardPlan({ callWS: async () => ({
+    ...draft, source: 'published', bindings: {}, hasStaleBindings: true,
+  }) }, config);
+  assert.equal(plan.demo, false);
+  assert.equal(plan.hasStaleBindings, true);
 });

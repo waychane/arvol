@@ -8,7 +8,7 @@
  *  - Every draft mutation records an undo snapshot; every save/publish creates a numbered revision.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SCHEMA_VERSION } from '../src/model/constants.js';
 import { summarizePlan } from '../src/model/operations.js';
@@ -23,10 +23,42 @@ function assertSafeId(id, label = 'planId') {
   }
 }
 
-function atomicWriteJSON(filePath, data) {
-  const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  renameSync(tmp, filePath);
+// Stage all files before replacing any of them. A synchronous I/O error
+// must not consume the undo entry or leave a failed publish visible.
+function commitFiles(changes) {
+  const suffix = `.tmp.${process.pid}.${Date.now()}`;
+  const entries = changes.map(([path, data]) => ({
+    path, data, tmp: path + suffix, backup: path + suffix + '.bak',
+  }));
+  try {
+    for (const e of entries) {
+      if (e.data !== null) writeFileSync(e.tmp, JSON.stringify(e.data, null, 2) + '\n', 'utf8');
+    }
+    for (const e of entries) {
+      if (existsSync(e.path)) {
+        // Keep existing snapshots readable until the replacement is ready.
+        copyFileSync(e.path, e.backup);
+        e.backedUp = true;
+      }
+      if (e.data !== null) renameSync(e.tmp, e.path);
+      else if (e.backedUp) rmSync(e.path);
+      e.installed = true;
+    }
+  } catch (error) {
+    for (const e of entries.reverse()) {
+      if (e.installed && e.backedUp) renameSync(e.backup, e.path);
+      else if (e.installed && e.data !== null) rmSync(e.path);
+      else if (e.backedUp) rmSync(e.backup, { force: true });
+      rmSync(e.tmp, { force: true });
+    }
+    throw error;
+  }
+  for (const e of entries) {
+    if (!e.backedUp) continue;
+    // A cleanup error after commit must not prompt the client to retry the write.
+    try { rmSync(e.backup, { force: true }); }
+    catch (error) { console.warn('Could not remove temporary revision backup:', error.code); }
+  }
 }
 
 function readJSON(filePath) {
@@ -97,6 +129,7 @@ export class FloorPlanStore {
 
   createPlan({ id, name, height = 2.8, floorName = '一层', theme = 'natural', asDraft = true } = {}) {
     assertSafeId(id);
+    if (!asDraft) throw new Error('Create a draft first, then use publish_plan with confirm: true.');
     if (existsSync(this._pubPath(id)) || existsSync(this._draftPath(id))) {
       throw new Error(`Plan "${id}" already exists. Use create_draft or duplicate_plan instead.`);
     }
@@ -137,32 +170,13 @@ export class FloorPlanStore {
         updatedAt: now,
       },
     };
-    if (asDraft) {
-      atomicWriteJSON(this._draftPath(id), plan);
-      this._recordRevision(id, plan, 'create_draft');
-    } else {
-      atomicWriteJSON(this._pubPath(id), plan);
-      this._recordRevision(id, plan, 'create_published');
-    }
-    return { plan, source: asDraft ? 'draft' : 'published' };
+    return { ...this.saveDraft(id, plan, { reason: 'create_draft', expectedRevision: 0 }), source: 'draft' };
   }
 
   createDraft(id, basePlan = null) {
-    assertSafeId(id);
-    const existing = basePlan || readJSON(this._draftPath(id)) || readJSON(this._pubPath(id));
-    if (!existing) {
-      return this.createPlan({ id, name: id, asDraft: true });
-    }
-    const draft = structuredClone(existing);
-    draft.id = id;
-    draft.metadata = {
-      ...(draft.metadata || {}),
-      revision: (draft.metadata?.revision ?? 0) + 1,
-      updatedAt: new Date().toISOString(),
-    };
-    atomicWriteJSON(this._draftPath(id), draft);
-    this._recordRevision(id, draft, 'create_draft');
-    return { plan: draft, source: 'draft' };
+    const existing = basePlan || this.getPlan(id)?.plan;
+    if (!existing) return this.createPlan({ id });
+    return { ...this.saveDraft(id, existing, { reason: 'create_draft' }), source: 'draft' };
   }
 
   duplicatePlan(sourceId, targetId, { name } = {}) {
@@ -183,51 +197,48 @@ export class FloorPlanStore {
       updatedAt: new Date().toISOString(),
       source: `duplicated_from:${sourceId}`,
     };
-    atomicWriteJSON(this._draftPath(targetId), copy);
-    this._recordRevision(targetId, copy, `duplicate:${sourceId}`);
-    return { plan: copy, source: 'draft' };
+    const saved = this.saveDraft(targetId, copy, { reason: `duplicate:${sourceId}`, expectedRevision: 0 });
+    return { ...saved, source: 'draft' };
   }
 
-  saveDraft(id, plan, { reason = 'save_draft', pushUndo = true } = {}) {
-    assertSafeId(id);
-    const prev = readJSON(this._draftPath(id)) || readJSON(this._pubPath(id));
-    if (pushUndo && prev) {
-      const stack = readJSON(this._undoPath(id)) || [];
-      stack.push(prev);
-      while (stack.length > MAX_UNDO) stack.shift();
-      atomicWriteJSON(this._undoPath(id), stack);
+  _checkedPlan(id, expectedRevision) {
+    const current = this.getPlan(id)?.plan;
+    const revision = current?.metadata?.revision ?? 0;
+    if (expectedRevision != null && (revision !== expectedRevision || (expectedRevision === 0 && current))) {
+      const error = new Error(`Expected revision ${expectedRevision}, current revision ${revision}. Reload before saving.`);
+      error.code = 'REVISION_CONFLICT';
+      throw error;
+    }
+    return current;
+  }
+
+  saveDraft(id, plan, { reason = 'save_draft', expectedRevision, undoStack } = {}) {
+    const prev = this._checkedPlan(id, expectedRevision);
+    const changes = [];
+    if (prev || undoStack) {
+      const stack = undoStack ?? [...(readJSON(this._undoPath(id)) || []), prev];
+      changes.push([this._undoPath(id), stack.slice(-MAX_UNDO)]);
     }
     const next = structuredClone(plan);
     next.id = id;
-    next.metadata = {
-      ...(next.metadata || {}),
-      revision: Math.max((prev?.metadata?.revision ?? 0) + 1, next.metadata?.revision ?? 1),
-      updatedAt: new Date().toISOString(),
-    };
-    atomicWriteJSON(this._draftPath(id), next);
-    const revEntry = this._recordRevision(id, next, reason);
-    return { plan: next, revision: next.metadata.revision, revisionId: revEntry.revisionId };
+    const entry = this._snapshot(id, next, reason, prev);
+    commitFiles([...changes, entry, [this._draftPath(id), next]]);
+    return { plan: next, revision: next.metadata.revision, revisionId: entry[1].revisionId };
   }
 
-  undoDraft(id) {
-    assertSafeId(id);
+  undoDraft(id, { expectedRevision } = {}) {
+    this._checkedPlan(id, expectedRevision);
     const stack = readJSON(this._undoPath(id)) || [];
-    if (!stack.length) {
-      throw new Error(`No undo history available for draft "${id}".`);
-    }
-    const restored = stack.pop();
-    atomicWriteJSON(this._undoPath(id), stack);
-    atomicWriteJSON(this._draftPath(id), restored);
-    return { plan: restored, remainingUndo: stack.length };
+    if (!stack.length) throw new Error(`No undo history available for draft "${id}".`);
+    const previous = stack.pop();
+    const saved = this.saveDraft(id, previous, { reason: 'undo', expectedRevision, undoStack: stack });
+    return { ...saved, remainingUndo: stack.length };
   }
 
-  discardDraft(id) {
-    assertSafeId(id);
-    const p = this._draftPath(id);
-    if (!existsSync(p)) return { discarded: false, message: `No active draft for "${id}".` };
-    rmSync(p);
-    const u = this._undoPath(id);
-    if (existsSync(u)) rmSync(u);
+  discardDraft(id, { expectedRevision } = {}) {
+    this._checkedPlan(id, expectedRevision);
+    if (!existsSync(this._draftPath(id))) return { discarded: false, message: `No active draft for "${id}".` };
+    commitFiles([[this._undoPath(id), null], [this._draftPath(id), null]]);
     return { discarded: true, planId: id };
   }
 
@@ -277,29 +288,34 @@ export class FloorPlanStore {
       };
     }
     const pub = structuredClone(draft);
-    pub.metadata = {
-      ...(pub.metadata || {}),
-      revision: rev + 1,
-      updatedAt: new Date().toISOString(),
-    };
-    atomicWriteJSON(this._pubPath(id), pub);
-    rmSync(this._draftPath(id));
-    if (existsSync(this._undoPath(id))) rmSync(this._undoPath(id));
-    const revEntry = this._recordRevision(id, pub, 'publish');
+    const entry = this._snapshot(id, pub, 'publish', draft);
+    commitFiles([entry, [this._pubPath(id), pub], [this._draftPath(id), null], [this._undoPath(id), null]]);
     return {
       published: true,
       planId: id,
       revision: pub.metadata.revision,
-      revisionId: revEntry.revisionId,
+      revisionId: entry[1].revisionId,
       summary: summarizePlan(pub),
     };
   }
 
-  _recordRevision(id, plan, reason) {
+  _snapshot(id, plan, reason, previous) {
     const dir = this._revDir(id);
     mkdirSync(dir, { recursive: true });
-    const existing = readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
-    const seq = existing.length + 1;
+    let last = 0, latest;
+    for (const file of readdirSync(dir)) {
+      const match = /^rev_([0-9]+)\.json$/.exec(file);
+      if (match && Number(match[1]) > last) {
+        last = Number(match[1]);
+        latest = file;
+      }
+    }
+    const seq = last + 1;
+    const prior = latest ? readJSON(join(dir, latest)).planRevision : 0;
+    // Include discarded drafts. Importing or restoring a snapshot must not
+    // revive an old client revision token or set the server's counter.
+    const revision = Math.max(last, prior ?? 0, previous?.metadata?.revision ?? 0) + 1;
+    plan.metadata = { ...plan.metadata, revision, updatedAt: new Date().toISOString() };
     const revId = `rev_${String(seq).padStart(4, '0')}`;
     const record = {
       revisionId: revId,
@@ -308,8 +324,7 @@ export class FloorPlanStore {
       createdAt: new Date().toISOString(),
       plan,
     };
-    atomicWriteJSON(join(dir, `${revId}.json`), record);
-    return record;
+    return [join(dir, `${revId}.json`), record];
   }
 
   listRevisions(id) {
@@ -318,8 +333,7 @@ export class FloorPlanStore {
     if (!existsSync(dir)) return [];
     return readdirSync(dir)
       .filter((f) => f.endsWith('.json'))
-      .sort()
-      .reverse()
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
       .map((f) => {
         const rec = readJSON(join(dir, f));
         return {
@@ -332,17 +346,13 @@ export class FloorPlanStore {
       });
   }
 
-  restoreRevision(id, revisionId, { toDraft = true } = {}) {
+  restoreRevision(id, revisionId, { toDraft = true, expectedRevision } = {}) {
     assertSafeId(id);
     assertSafeId(revisionId, 'revisionId');
     const rec = readJSON(join(this._revDir(id), `${revisionId}.json`));
     if (!rec?.plan) throw new Error(`Revision "${revisionId}" not found for plan "${id}".`);
-    if (toDraft) {
-      return this.saveDraft(id, rec.plan, { reason: `restore:${revisionId}`, pushUndo: true });
-    }
-    atomicWriteJSON(this._pubPath(id), rec.plan);
-    this._recordRevision(id, rec.plan, `restore_published:${revisionId}`);
-    return { plan: rec.plan, revision: rec.plan.metadata?.revision ?? 0 };
+    if (!toDraft) throw new Error('Restore into a draft first. After review, call publish_plan with confirm: true.');
+    return this.saveDraft(id, rec.plan, { reason: `restore:${revisionId}`, expectedRevision });
   }
 
   getBindings(id) {
@@ -358,7 +368,7 @@ export class FloorPlanStore {
       entityBindings: data.entityBindings || {},
       updatedAt: new Date().toISOString(),
     };
-    atomicWriteJSON(this._bindPath(id), record);
+    commitFiles([[this._bindPath(id), record]]);
     return record;
   }
 

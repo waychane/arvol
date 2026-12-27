@@ -44,19 +44,21 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   const {
     theme: initialTheme,
     lowQuality: initialLowQuality = false,
-    viewMode: initialViewMode = 'isometric',
+    viewMode: initialViewMode,
     preserveDrawingBuffer = false,
     editable: initialEditable = false,
     onPick = () => {},
     onMoveFurniture = () => {},
     onLightToggle = () => {},
     onFloorChange = () => {},
+    onProject,
   } = options;
 
+  const projectsLights = typeof onProject === 'function';
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: !initialLowQuality,
-    alpha: false,
+    alpha: projectsLights,
     powerPreference: initialLowQuality ? 'low-power' : 'high-performance',
     preserveDrawingBuffer,
   });
@@ -65,7 +67,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
@@ -90,10 +92,10 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
 
   // Camera rig state
   const rig = {
-    az: plan.camera?.azimuth ?? 32,
-    el: viewMode === 'top' ? 88.5 : (plan.camera?.elevation ?? 48),
+    az: 0,
+    el: 0,
     dist: 24,
-    zoom: plan.camera?.zoom ?? 1,
+    zoom: 1,
     target: new THREE.Vector3(),
     pan: new THREE.Vector3(),
     goal: { az: 32, el: 48, dist: 24, target: new THREE.Vector3() },
@@ -101,34 +103,82 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
 
   let width = Math.max(1, canvas.clientWidth || 800);
   let height = Math.max(1, canvas.clientHeight || 500);
-  let running = true;
+  let intersecting = true;
+  let contextLost = false;
+  let running = !document.hidden;
   let raf = 0;
   let lastTime = 0;
   let dirtyFrames = 3;
   let needShadowUpdate = true;
+  let shadowAzimuth = null;
   let disposed = false;
 
   function activeFloor() {
     return plan.floors.find((f) => f.id === activeFloorId) || plan.floors[0];
   }
 
-  function rebuildContent({ keepCamera = false } = {}) {
-    // Clean previous meshes and materials
+  function resetCameraGoal() {
+    const top = viewMode === 'top';
+    rig.goal.az = top ? 0 : plan.camera.azimuth;
+    rig.goal.el = top ? 89 : plan.camera.elevation;
+    rig.zoom = top ? 1.08 : plan.camera.zoom;
+    rig.pan.set(0, 0, 0);
+    // A long orbit may span several turns. Return via the nearest angle.
+    rig.az -= Math.round((rig.az - rig.goal.az) / 360) * 360;
+    computeCameraGoal();
+  }
+
+  function disposeContentResources() {
     disposeObjectTree(contentRoot);
-    contentRoot.clear();
     matLib?.dispose();
+    lightRig?.key.shadow.dispose();
+  }
+
+  // Leave the surrounding surface to the control UI. The editor and
+  // standalone renderer keep their opaque background and original lens.
+  function applyPresentation() {
+    const controls = projectsLights && !editable;
+    const theme = THEME_PRESETS[themeName] || THEME_PRESETS.natural;
+    scene.background = controls ? null : new THREE.Color(theme.background);
+    camera.fov = controls ? 14 : 26;
+    camera.updateProjectionMatrix();
+    let lighting = theme;
+    if (controls && theme.id === 'natural') {
+      lighting = { ...theme, skyColor: '#f1f6ff', skyIntensity: 1.22, keyColor: '#fff4df',
+        keyIntensity: 2.04, fillIntensity: .59, exposure: 1.07 };
+    } else if (controls && theme.id === 'night') {
+      lighting = { ...theme, skyColor: '#b0c5df', skyIntensity: .52, keyColor: '#becfe2',
+        keyIntensity: .62, fillIntensity: .19, exposure: .97 };
+    }
+    renderer.toneMappingExposure = lighting.exposure;
+    lightRig.applyTheme(lighting);
+    needShadowUpdate = true;
+  }
+
+  function applyLightState(unit, state) {
+    unit.applyState(state);
+    if (projectsLights && !editable) unit.pointLight.intensity *= 3;
+  }
+
+  function rebuildContent({ keepCamera = false } = {}) {
+    cancelGesture();
+    if (!keepCamera) {
+      activeFloorId = plan.floors[0]?.id;
+      focusedRoomId = selected = null;
+      lightStates.clear();
+    }
+    // Clean previous meshes and materials
+    disposeContentResources();
+    contentRoot.clear();
     if (lightRig) {
-      lightRig.key.shadow.dispose();
       scene.remove(lightRig.sky, lightRig.key, lightRig.key.target, lightRig.fill);
       lightRig = null;
     }
 
     const theme = THEME_PRESETS[themeName] || THEME_PRESETS.natural;
-    scene.background = new THREE.Color(theme.background);
-    renderer.toneMappingExposure = theme.exposure;
-
     matLib = new MaterialLibrary(themeName, plan.materials, lowQuality);
     lightRig = createThemeLighting(scene, theme, plan.bounds, { lowQuality });
+    applyPresentation();
 
     floorEntries = new Map();
     lightFixtures = new Map();
@@ -149,7 +199,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
         if (anchor.kind !== 'light') continue;
         const unit = new AnchorLightFixture(anchor, f.height, f.rooms.find(room => room.id === anchor.roomId));
         const st = lightStates.get(anchor.id);
-        if (st) unit.applyState(st);
+        if (st) applyLightState(unit, st);
         fGroup.add(unit.group);
         lightFixtures.set(anchor.id, unit);
         floorLights.push(unit);
@@ -170,15 +220,8 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     updateSelectionVisual();
 
     applyFloorVisibility();
-    if (!keepCamera) {
-      rig.az = plan.camera?.azimuth ?? 32;
-      rig.el = viewMode === 'top' ? 88.5 : (plan.camera?.elevation ?? 48);
-      rig.zoom = plan.camera?.zoom ?? 1;
-      rig.pan.set(0, 0, 0);
-      rig.goal.az = rig.az;
-      rig.goal.el = rig.el;
-    }
-    computeCameraGoal();
+    if (keepCamera) computeCameraGoal();
+    else resetCameraGoal();
     updateRig(1, true);
     needShadowUpdate = true;
     wake(3);
@@ -248,7 +291,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     const y = cur.elevation;
     const H = cur.height;
     let b = cur.bounds;
-    let fill = 0.76;
+    let fill = projectsLights && !editable ? 0.91 : 0.76;
 
     if (focusedRoomId) {
       const room = cur.rooms.find((r) => r.id === focusedRoomId);
@@ -290,6 +333,12 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     rig.target.lerp(g.target, k);
 
     computeBasis(rig.az, rig.el);
+    // Narrow canvases and a longer lens can put the floor beyond 200 m.
+    const far = Math.max(200, Math.ceil(rig.dist / 100) * 200);
+    if (camera.far !== far) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
     camera.position.copy(rig.target).addScaledVector(fwd, -rig.dist);
     camera.up.set(0, 1, 0);
     camera.lookAt(rig.target);
@@ -302,6 +351,11 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     }
     const cur = activeFloor();
     lightRig?.followAzimuth(a, cur?.elevation || 0);
+    // Even a short orbit can move the key light without changing any walls.
+    // Refresh its shadow once at rest, not on every animation frame.
+    if ((instant || delta <= 0.002) && (shadowAzimuth === null || Math.abs(shadowAzimuth - rig.az) > 0.01)) {
+      needShadowUpdate = true;
+    }
     return delta > 0.002;
   }
 
@@ -315,12 +369,24 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   }
 
   function renderNow() {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     if (needShadowUpdate) {
       renderer.shadowMap.needsUpdate = true;
+      shadowAzimuth = rig.az;
       needShadowUpdate = false;
     }
     renderer.render(scene, camera);
+    if (projectsLights) {
+      // Project after rendering so both matrices reflect this exact frame.
+      const points = [];
+      for (const fixture of floorEntries.get(activeFloorId)?.floorLights || []) {
+        tmpV.setFromMatrixPosition(fixture.group.matrixWorld).project(camera);
+        if (Math.abs(tmpV.x) <= 1 && Math.abs(tmpV.y) <= 1 && Math.abs(tmpV.z) <= 1) {
+          points.push({ id: fixture.anchor.id, x: (1 + tmpV.x) / 2, y: (1 - tmpV.y) / 2 });
+        }
+      }
+      onProject(points, rig.az);
+    }
   }
 
   function loop(now) {
@@ -346,7 +412,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   }
 
   function resize() {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     const rect = canvas.getBoundingClientRect();
     // A hidden web view can briefly have zero CSS size during a fold.
     // Its drawing buffer is in device pixels and must never be used as CSS input.
@@ -377,16 +443,29 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   const pointers = new Map();
   let pinchStart = null;
 
-  function cancelGesture() {
-    pointers.clear();
-    pinchStart = drag = null;
+  function cancelDrag() {
+    drag = null;
     if (draggingFurniture) {
       draggingFurniture.node.position.copy(draggingFurniture.original);
       draggingFurniture = null;
+      updateSelectionVisual();
       needShadowUpdate = true;
       wake(2);
     }
     canvas.style.cursor = 'grab';
+  }
+
+  function cancelGesture() {
+    for (const id of pointers.keys()) {
+      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+    }
+    pointers.clear();
+    pinchStart = null;
+    cancelDrag();
+  }
+
+  function onCaptureLost(ev) {
+    if (pointers.has(ev.pointerId)) cancelGesture();
   }
 
   function setRay(ev) {
@@ -400,7 +479,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     const entry = floorEntries.get(activeFloorId);
     if (!entry) return null;
     const targets = [
-      ...entry.floorLights.map((u) => u.hit),
+      ...(editable ? [] : entry.floorLights.map((u) => u.hit)),
       ...entry.furn.group.children,
       ...entry.arch.roomMeshes,
     ];
@@ -413,18 +492,22 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   }
 
   const onPointerDown = (ev) => {
+    if (disposed || contextLost) return;
+    if (pointers.size >= 2) {
+      cancelGesture();
+      return;
+    }
     canvas.setPointerCapture?.(ev.pointerId);
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinchStart = { dist: Math.hypot(b.x - a.x, b.y - a.y) || 1, zoom: rig.zoom };
-      drag = null;
-      draggingFurniture = null;
+      cancelDrag();
       return;
     }
 
-    // If editable mode and clicking an already-selected furniture item with Shift/primary drag
+    // Only a primary drag on the selected piece moves it. Shift always pans.
     if (editable && selected?.kind === 'furniture' && ev.button === 0 && !ev.shiftKey) {
       const hit = pickAt(ev);
       if (hit?.kind === 'furniture' && hit.id === selected.id) {
@@ -439,6 +522,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
               id: selected.id,
               node,
               original: node.position.clone(),
+              x: ev.clientX, y: ev.clientY,
               offsetX: node.position.x - hitPt.x,
               offsetZ: node.position.z - hitPt.z,
               moved: false,
@@ -464,7 +548,8 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   };
 
   const onPointerMove = (ev) => {
-    if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (!pointers.has(ev.pointerId)) return;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
     if (pinchStart && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
@@ -476,6 +561,8 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     }
 
     if (draggingFurniture) {
+      if (!draggingFurniture.moved &&
+          Math.hypot(ev.clientX - draggingFurniture.x, ev.clientY - draggingFurniture.y) <= 4) return;
       setRay(ev);
       if (raycaster.ray.intersectPlane(floorPlane, hitPt)) {
         const nx = Math.round((hitPt.x + draggingFurniture.offsetX) * 20) / 20; // 5cm snap
@@ -513,14 +600,14 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   };
 
   const onPointerUp = (ev) => {
-    pointers.delete(ev.pointerId);
+    if (!pointers.delete(ev.pointerId)) return;
     if (pointers.size < 2) pinchStart = null;
 
     if (draggingFurniture) {
       const df = draggingFurniture;
       draggingFurniture = null;
       canvas.style.cursor = 'grab';
-      if (df.moved) {
+      if (df.moved && !df.node.position.equals(df.original)) {
         onMoveFurniture({
           id: df.id,
           position: [Math.round(df.node.position.x * 100) / 100, Math.round(df.node.position.z * 100) / 100],
@@ -530,7 +617,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     }
 
     if (!drag) return;
-    const wasMoved = drag.moved;
+    const wasMoved = drag.moved || drag.isPan || Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 4;
     drag = null;
     canvas.style.cursor = 'grab';
     if (wasMoved) return;
@@ -540,7 +627,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       onLightToggle(hit.id);
       return;
     }
-    if (hit?.kind === 'furniture' || hit?.kind === 'room') {
+    if (editable && (hit?.kind === 'furniture' || hit?.kind === 'room')) {
       selected = { kind: hit.kind, id: hit.id };
     } else {
       selected = null;
@@ -559,8 +646,25 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
 
   const onContextMenu = (ev) => ev.preventDefault();
   const onVisibilityChange = () => {
-    running = !document.hidden;
+    running = !disposed && intersecting && !document.hidden && !contextLost;
     if (running) wake(2);
+    else cancelGesture();
+  };
+  const onContextLost = (ev) => {
+    ev.preventDefault();
+    contextLost = true;
+    onVisibilityChange();
+    // Detach the old context's disposal listeners before Three recreates
+    // its caches. Otherwise a later edit tries to delete invalid GPU handles.
+    disposeContentResources();
+  };
+  // Three restores its GPU resources, but this scene renders on demand.
+  const onContextRestored = () => {
+    contextLost = false;
+    onVisibilityChange();
+    rebuildContent({ keepCamera: true });
+    resize();
+    wake(3);
   };
 
   canvas.style.cursor = 'grab';
@@ -568,6 +672,9 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', cancelGesture);
+  canvas.addEventListener('lostpointercapture', onCaptureLost);
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', onContextMenu);
   if (typeof document !== 'undefined') {
@@ -582,8 +689,8 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   }
   if (typeof IntersectionObserver !== 'undefined') {
     interObs = new IntersectionObserver(([e]) => {
-      running = e.isIntersecting && !document.hidden;
-      if (running) wake(2);
+      intersecting = e.isIntersecting;
+      onVisibilityChange();
     });
     interObs.observe(canvas);
   }
@@ -599,7 +706,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     get floorId() { return activeFloorId; },
     get selected() { return selected; },
 
-    setPlan(nextRawPlan, { keepCamera = true } = {}) {
+    setPlan(nextRawPlan, { keepCamera = nextRawPlan.id === plan.id } = {}) {
       plan = normalizeFloorPlan(nextRawPlan);
       rebuildContent({ keepCamera });
       resize();
@@ -618,19 +725,10 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     },
 
     setViewMode(mode, { instant = false } = {}) {
+      cancelGesture();
       viewMode = mode === 'top' ? 'top' : 'isometric';
-      rig.pan.set(0, 0, 0);
-      if (viewMode === 'top') {
-        rig.goal.az = 0;
-        rig.goal.el = 89;
-        rig.zoom = 1.08;
-      } else {
-        rig.goal.az = plan.camera?.azimuth ?? 32;
-        rig.goal.el = plan.camera?.elevation ?? 48;
-        rig.zoom = plan.camera?.zoom ?? 1;
-      }
+      resetCameraGoal();
       applyFloorVisibility();
-      resize();
       if (instant) {
         updateRig(1, true);
         renderNow();
@@ -641,6 +739,8 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
 
     setFloor(floorId) {
       if (!floorEntries.has(floorId) || floorId === activeFloorId) return;
+      cancelGesture();
+      rig.pan.set(0, 0, 0);
       activeFloorId = floorId;
       focusedRoomId = null;
       selected = null;
@@ -652,6 +752,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     },
 
     focusRoom(roomId) {
+      cancelGesture();
       focusedRoomId = roomId || null;
       rig.pan.set(0, 0, 0);
       computeCameraGoal();
@@ -659,13 +760,24 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     },
 
     setSelected(sel) {
+      if (draggingFurniture && (sel?.kind !== 'furniture' || sel.id !== draggingFurniture.id)) cancelGesture();
       selected = sel;
       updateSelectionVisual();
       wake(2);
     },
 
     setEditable(flag) {
+      const changed = editable !== Boolean(flag);
+      if (changed) cancelGesture();
       editable = Boolean(flag);
+      if (changed && projectsLights) {
+        applyPresentation();
+        for (const [id, unit] of lightFixtures) {
+          if (lightStates.has(id)) applyLightState(unit, lightStates.get(id));
+        }
+        computeCameraGoal();
+        updateRig(1, true);
+      }
       wake(2);
       if (!editable && selected?.kind === 'furniture') {
         selected = null;
@@ -678,19 +790,25 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       lightStates.set(anchorId, state);
       const unit = lightFixtures.get(anchorId);
       if (unit) {
-        unit.applyState(state);
+        applyLightState(unit, state);
         wake(2);
       }
     },
 
     resetView() {
+      cancelGesture();
       focusedRoomId = null;
-      rig.pan.set(0, 0, 0);
-      rig.zoom = plan.camera?.zoom ?? 1;
-      rig.goal.az = viewMode === 'top' ? 0 : (plan.camera?.azimuth ?? 32);
-      rig.goal.el = viewMode === 'top' ? 89 : (plan.camera?.elevation ?? 48);
-      computeCameraGoal();
+      resetCameraGoal();
       wake(4);
+    },
+
+    zoomBy(factor) {
+      if (disposed || !Number.isFinite(factor) || factor <= 0) return;
+      cancelGesture();
+      // rig.zoom multiplies camera distance, so larger magnification divides it.
+      rig.zoom = clamp(rig.zoom / factor, 0.35, 2.2);
+      computeCameraGoal();
+      wake();
     },
 
     setCamera({ azimuth, elevation, zoom } = {}, instant = true) {
@@ -718,6 +836,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      cancelGesture();
       running = false;
       if (raf) cancelAnimationFrame(raf);
       resizeObs?.disconnect();
@@ -726,14 +845,15 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', cancelGesture);
+      canvas.removeEventListener('lostpointercapture', onCaptureLost);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
-      disposeObjectTree(contentRoot);
-      matLib?.dispose();
-      lightRig?.key.shadow.dispose();
+      disposeContentResources();
       renderer.dispose();
     },
   };

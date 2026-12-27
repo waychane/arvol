@@ -17,4 +17,8 @@ The Home Assistant custom element, entity mapping, controls, build and tests are
 
 [Three.js](https://github.com/mrdoob/three.js) 0.186.1 provides WebGL rendering and post-processing. See the [Three.js MIT license](docs/THREE-LICENSE.txt).
 
-The build embeds the MIT notices for House Control, this adaptation and Three.js at the beginning of the distributed JavaScript file. Keep the notices when redistributing it.
+## js-yaml
+
+[js-yaml](https://github.com/nodeca/js-yaml) provides YAML import and export. Copyright (C) 2011-2015 by Vitaly Puzrin, MIT license.
+
+The distributed JavaScript files include the MIT notices for House Control, this adaptation and Three.js. The Studio and integration builds also include the js-yaml license. Keep the notices when redistributing these files.

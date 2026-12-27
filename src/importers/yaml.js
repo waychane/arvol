@@ -7,7 +7,7 @@ import yaml from 'js-yaml';
 import { SECURITY_LIMITS } from '../model/constants.js';
 import { ensureV1FloorPlan } from '../model/migration.js';
 import { validateFloorPlan } from '../model/validation.js';
-import { sanitizePlanData } from './json.js';
+import { parsePlanJSON, sanitizePlanData } from './json.js';
 
 export function parsePlanYAML(text, options = {}) {
   if (typeof text !== 'string') throw new Error('YAML input must be a string.');
@@ -46,17 +46,24 @@ export function exportPlanYAML(plan) {
  */
 export function parsePlanAuto(text, options = {}) {
   if (typeof text !== 'string') throw new Error('Plan input must be a string.');
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{')) {
+  if (text.trimStart().startsWith('{')) {
     try {
-      const parsed = JSON.parse(trimmed);
-      const clean = sanitizePlanData(parsed);
-      const plan = options.migrateLegacy !== false ? ensureV1FloorPlan(clean) : clean;
-      return { format: 'json', plan, validation: validateFloorPlan(plan) };
-    } catch {
-      // Fall through to YAML parser (flow-style YAML can also begin with '{')
+      return { format: 'json', ...parsePlanJSON(text, options) };
+    } catch (error) {
+      // Flow-style YAML may start with "{". Only retry syntax failures.
+      if (!(error instanceof SyntaxError)) throw error;
     }
   }
   const res = parsePlanYAML(text, options);
   return { format: 'yaml', ...res };
+}
+
+// Reject large files before allocating their text. The parsers also check
+// decoded UTF-8 bytes, including for inputs supplied without a File.
+export async function readPlanFile(file, options = {}) {
+  const limit = options.maxBytes ?? SECURITY_LIMITS.maxFileBytes;
+  if (file.size > limit) {
+    throw new Error(`Plan file size (${file.size} bytes) exceeds limit (${limit} bytes).`);
+  }
+  return parsePlanAuto(await file.text(), options);
 }

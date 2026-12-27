@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 const read = path => readFileSync(path, 'utf8').trim();
 const notices = [
@@ -11,13 +11,19 @@ const notices = [
   read('node_modules/three/LICENSE'),
 ];
 
+const banner = items => ({ js: '/*!\n' + items.join('\n\n') + '\n*/' });
+const studioBanner = banner([...notices,
+  'js-yaml · https://github.com/nodeca/js-yaml',
+  read('node_modules/js-yaml/LICENSE'),
+]);
+
 const shared = {
   format: 'esm',
   bundle: true,
   loader: { '.css': 'text' },
   target: ['safari17', 'chrome110', 'firefox115'],
   define: { 'import.meta.env.DEV': 'false' },
-  banner: { js: '/*!\n' + notices.join('\n\n') + '\n*/' },
+  banner: banner(notices),
   minify: true,
   legalComments: 'eof',
   logLevel: 'info',
@@ -31,17 +37,30 @@ await build({
 
 await build({
   ...shared,
+  banner: studioBanner,
   entryPoints: ['src/editor/studio.js'],
   outfile: 'dist/ha-house-control-studio.js',
 });
 
-await build({
+// HA loads both modules in one window. Share the renderer there, while
+// keeping the two standalone dist/ files independently installable.
+const outdir = 'custom_components/house_control/frontend';
+const { metafile } = await build({
   ...shared,
-  entryPoints: ['src/editor/ha-panel.js'],
-  outfile: 'custom_components/house_control/frontend/ha-house-control-panel.js',
+  banner: studioBanner,
+  entryPoints: {
+    'ha-house-control': 'src/card.js',
+    'ha-house-control-panel': 'src/editor/ha-panel.js',
+  },
+  outdir,
+  splitting: true,
+  chunkNames: 'shared-[hash]',
+  metafile: true,
 });
 
-// Sync the Lovelace card bundle inside custom_components/house_control/frontend/
-const integrationCard = 'custom_components/house_control/frontend/ha-house-control.js';
-mkdirSync(dirname(integrationCard), { recursive: true });
-copyFileSync('dist/ha-house-control.js', integrationCard);
+const current = new Set(Object.keys(metafile.outputs).map(path => basename(path)));
+for (const file of readdirSync(outdir)) {
+  if (!/^shared-[A-Z0-9]{8}\.js$/.test(file) || current.has(file)) continue;
+  const path = join(outdir, file);
+  if (read(path).startsWith('/*!\n' + notices[0] + '\n')) unlinkSync(path);
+}

@@ -4,7 +4,7 @@
  * Registered via `panel_custom.async_register_panel` inside `custom_components/house_control`.
  * Delivers a unified Control ↔ Edit Path-A workflow inside Home Assistant:
  *  - Opens directly in full-viewport 3D Control Mode with live HA lighting toggles, brightness
- *    sliders, room filtering, and 3D fixture click control.
+ *    dial, room filtering, and 3D fixture selection.
  *  - One-click "Edit Floor Plan" toggles the slide-out editor drawer on the exact same 3D canvas:
  *    Edit Model (room/furniture/scale/validation), Bindings (HA area & light matcher), History,
  *    and Floor Plan Underlay / Import-Export.
@@ -17,11 +17,11 @@ import { watchViewport } from './viewport.js';
 import studioCss from './studio.css';
 import { FLOOR_MATERIALS, THEMES, WALL_MATERIALS } from '../model/constants.js';
 import { exportPlanJSON } from '../importers/json.js';
-import { exportPlanYAML, parsePlanAuto } from '../importers/yaml.js';
+import { exportPlanYAML, readPlanFile } from '../importers/yaml.js';
 import { createFloorPlanScene } from '../renderer/scene.js';
 import { prepare, readLamp, command, makeStore, visibleLamps } from '../lighting.js';
-import { glyph } from '../icons.js';
-import { CorrectionController } from './correction.js';
+import { createSwitchboard } from '../switchboard.js';
+import { CorrectionController, applyFurnitureInputs } from './correction.js';
 import sample50 from '../../examples/plans/apt_50m2.json' with { type: 'json' };
 import sample100 from '../../examples/plans/apt_100m2.json' with { type: 'json' };
 import sample160 from '../../examples/plans/apt_160m2.json' with { type: 'json' };
@@ -64,11 +64,14 @@ const PANEL_EXTRA_CSS = `
 .rail-probe { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; width: var(--rail-right); height: var(--rail-left); }
 .panel-root {
   container: panel / size;
-  --rail-left: env(safe-area-inset-left, 0px);
-  --rail-right: env(safe-area-inset-right, 0px);
-  /* Apply only the part of a system rail that still overlaps HA. */
-  padding-left: max(0px, calc(var(--rail-left) - var(--hc-left, 0px)));
-  padding-right: max(0px, calc(var(--rail-right) - var(--hc-right, 0px)));
+  --rail-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --rail-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --rail-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --rail-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --clear-left: max(0px, calc(var(--rail-left) - var(--hc-left, 0px)));
+  --clear-right: max(0px, calc(var(--rail-right) - var(--hc-right, 0px)));
+  /* Measure the tools against safe content, not the full screen. */
+  padding: var(--rail-top) var(--clear-right) var(--rail-bottom) var(--clear-left);
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -82,7 +85,24 @@ const PANEL_EXTRA_CSS = `
 }
 .app.mode-control {
   grid-template-columns: minmax(0, 1fr);
+  overflow: visible;
 }
+.app.mode-control .topbar, .app.mode-control .bottom-dock, .app.mode-control #underlayLayer,
+.app.mode-control #webglFallback, .app.mode-edit #controlHost { display: none; }
+#controlHost { position: absolute; inset: 0; }
+.panel-root:not(.safe-canvas) #controlHost {
+  left: calc(-1 * var(--clear-left));
+  right: calc(-1 * var(--clear-right));
+}
+.panel-root:not(.safe-canvas) #controlHost #hc-switchboard {
+  --left: var(--clear-left);
+  --side: var(--clear-right);
+}
+.panel-root #hc-switchboard canvas#stage { width: 100%; height: 100%; }
+.panel-root:not(.has-rail) #hc-switchboard .hc-rail { display: none; }
+.panel-root:has(#haMenuBtn[hidden]) #hc-switchboard .hc-menu { display: none; }
+.panel-root:has(.mode-control) { background: #e2e4e3; }
+.panel-root[data-theme=night]:has(.mode-control) { background: #191c21; }
 .app.mode-control .sidebar {
   display: none;
 }
@@ -140,6 +160,8 @@ const PANEL_EXTRA_CSS = `
 .draft-pill:hover {
   background: rgba(168, 111, 60, 0.22);
 }
+.sync-notice { position: absolute; z-index: 15; bottom: 29%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 95%; background: var(--panel); box-shadow: 0 2px 12px #0002; border-radius: 12px; padding: 5px 10px; }
+.sync-notice button { margin-left: 6px; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; flex-shrink: 0; }
 .live-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding: 4px 8px; white-space: nowrap; }
 .toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--text); color: var(--bg); padding: 7px 14px; border-radius: 99px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); pointer-events: none; transition: opacity 200ms; }
@@ -157,95 +179,6 @@ const PANEL_EXTRA_CSS = `
   gap: 8px;
   pointer-events: none;
 }
-.light-dock {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  overflow-x: auto;
-  padding: 6px 8px;
-  border-radius: 16px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
-  pointer-events: auto;
-  scrollbar-width: none;
-}
-.light-dock::-webkit-scrollbar { display: none; }
-.light-summary {
-  font-size: 11.5px;
-  color: var(--muted);
-  padding: 0 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.light-pill {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 132px;
-  max-width: 180px;
-  padding: 7px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  transition: border-color 140ms, background 140ms;
-  flex-shrink: 0;
-}
-.light-pill.on {
-  border-color: rgba(168, 111, 60, 0.48);
-  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
-}
-.light-pill.unavailable { opacity: 0.52; }
-.light-pill-btn {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-}
-.light-pill-btn:disabled { cursor: default; }
-.light-pill-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: rgba(127, 127, 127, 0.12);
-  color: var(--muted);
-  flex-shrink: 0;
-}
-.light-pill.on .light-pill-icon {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-.light-pill-icon svg { width: 15px; height: 15px; display: block; }
-.light-pill-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
-.light-pill-meta b {
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.light-pill-meta small {
-  font-size: 11px;
-  color: var(--muted);
-}
-.light-pill.on .light-pill-meta small { color: var(--accent); font-weight: 560; }
-.light-pill input[type="range"] {
-  width: 100%;
-  height: 4px;
-  accent-color: var(--accent);
-  cursor: ew-resize;
-}
 .bind-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
 .bind-row b { font-size: 12.5px; color: var(--text); }
 .bind-row small { font-size: 11px; color: var(--muted); }
@@ -260,7 +193,8 @@ const PANEL_EXTRA_CSS = `
   backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: max(16px, var(--rail-top)) max(16px, var(--clear-right))
+    max(16px, var(--rail-bottom)) max(16px, var(--clear-left));
 }
 .modal-card {
   width: min(580px, 100%);
@@ -362,7 +296,6 @@ const PANEL_EXTRA_CSS = `
 }
 /* The HA content column can be much narrower than the browser window. */
 .viewport { min-height: 0; container: scene / size; }
-#lightsToggle { display: none; }
 @container panel (max-width: 900px) {
   .app.mode-edit { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55% 45%; }
   .app.mode-control { grid-template-rows: minmax(0, 1fr); }
@@ -379,7 +312,6 @@ const PANEL_EXTRA_CSS = `
     padding: 5px 6px;
   }
   .topbar {
-    padding-top: max(5px, env(safe-area-inset-top));
     flex-wrap: nowrap;
     overflow-x: auto;
     pointer-events: auto;
@@ -397,36 +329,19 @@ const PANEL_EXTRA_CSS = `
   }
   .topbar select.ctrl { height: 36px; margin: 0; padding-block: 0; }
   .topbar svg { flex: none; pointer-events: none; }
-  .light-dock, .room-chips { width: 100%; }
+  .room-chips { width: 100%; }
   .room-chips > button { flex-grow: 1; }
-  .light-dock { align-items: stretch; }
-  .light-pill { flex: 1 0 132px; max-width: none; }
-  .light-summary { align-self: center; }
-  .light-pill-btn { min-height: 36px; }
-  .light-dock:not(:has(input)) .light-pill-btn { flex: 1; }
   canvas#stage { min-height: 0; height: 0; flex: 1 1 0; }
-  .bottom-dock { gap: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  .bottom-dock { gap: 5px; }
   .bottom-dock > div { min-width: 0; }
   .room-chips { padding: 2px; }
 }
 @container scene (max-height: 460px) {
   .bottom-dock { flex-direction: row; }
-  .bottom-dock:has(.light-dock:not([hidden])) #lightsToggle {
-    display: inline-flex; align-items: center; justify-content: center; pointer-events: auto; flex: none; height: 36px;
-  }
-  .bottom-dock:not(.show-lights) .light-dock,
-  .bottom-dock.show-lights:has(.light-dock:not([hidden])) .room-chips { display: none; }
-  .light-summary { display: none; }
-  .light-dock, .light-pill { padding: 3px; }
   .topbar { padding-bottom: 2px; }
   .bottom-dock { padding-top: 2px; }
 }
 
-.panel-root.host-inset { padding-inline: 0; }
-#railMode { display: none; }
-@container scene (max-width: 1200px) {
-  .has-rail #railMode { display: inline-flex; }
-}
 #moreTools, .short-label { display: none; }
 @container scene (max-width: 1050px) {
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; overflow: visible; gap: 4px; }
@@ -445,18 +360,15 @@ const PANEL_EXTRA_CSS = `
   .topbar { position: relative; inset: auto; z-index: 11; }
 }
 @container scene (max-width: 700px) {
-  .light-pill { min-width: 0; flex: 0 0 max(96px, calc((100% - 82px) / 2)); }
-  .light-summary { width: 66px; text-align: center; padding: 0; }
-  .light-dock .light-pill:last-child:nth-child(2) { flex-grow: 1; }
+  #extraTools { width: auto; left: 6px; justify-content: space-between; }
+  #extraTools button { flex-grow: 1; }
 }
 @container scene (max-width: 350px) {
   .topbar button { padding-inline: 4px; min-width: 30px; }
   #moreTools { width: 34px; }
+  #extraTools { left: 3px; right: 3px; }
   .topbar, .bottom-dock { padding-inline: 3px; }
   .topbar { gap: 2px; }
-  .light-summary { width: 54px; font-size: 10px; }
-  .light-pill { padding-inline: 5px; flex-basis: calc((100% - 70px) / 2); }
-  .light-pill-btn { gap: 4px; }
 }
 
 `;
@@ -489,6 +401,7 @@ class HouseControlPanel extends HTMLElement {
     this._hasDraft = false;
     this._hasPublished = false;
     this._bindings = {};
+    this._pendingLights = new Set();
     this._areaBindings = {};
     this._suggestions = null;
     this._haContext = { floors: [], areas: [], entities: [] };
@@ -506,6 +419,20 @@ class HouseControlPanel extends HTMLElement {
     this._underlayOpacity = 0.35;
     this._underlayScale = 1.0;
     this._saveTimer = null;
+    this._pendingDraft = null;
+    this._saving = null;
+    this._serverRevision = 0;
+    this._loadSeq = 0;
+    this._listSeq = 0;
+    this._selectedPlan = 'template:apt_100m2';
+    this._saveError = false;
+    this._loadError = false;
+    this._failedTarget = null;
+    this._subscriptionError = false;
+    this._formDirty = false;
+    this._remoteChanged = false;
+    this._online = true;
+    this._saveOnLeave = () => { void this._flushDraft(); };
     this._toastTimer = null;
     this._initialized = false;
     this._urlLocationHandler = null;
@@ -513,12 +440,71 @@ class HouseControlPanel extends HTMLElement {
 
   set hass(hass) {
     const first = !this._hass;
+    const wasOnline = this._online;
+    this._online = hass?.connected !== false && hass?.connection?.connected !== false;
     this._hass = hass;
     if (first && this.isConnected) {
       this._boot();
     } else if (this._initialized) {
       this._syncLights();
+      if (wasOnline !== this._online) {
+        this._updateSyncNotice();
+        if (this._online) void this._retrySync({ automatic: true });
+      }
     }
+  }
+
+  _updateSyncNotice() {
+    const bar = this.shadowRoot.getElementById('syncNotice');
+    if (!bar) return;
+    const pending = Boolean(this._pendingDraft);
+    const offline = !this._online;
+    const failed = pending && this._saveError;
+    const remote = this._remoteChanged && this._formDirty;
+    bar.hidden = !offline && !failed && !this._loadError && !this._subscriptionError && !remote;
+    const live = this.shadowRoot.getElementById('livePill');
+    if (live) live.hidden = this._mode !== 'edit' || !this._unsubEvent || !bar.hidden || pending;
+    if (bar.hidden) return;
+    bar.querySelector('span').textContent = offline
+      ? (pending ? this._tr('已断线，修改尚未保存', 'Offline · Unsaved changes') : this._tr('已断线', 'Offline'))
+      : failed ? this._tr('修改尚未保存', 'Unsaved changes')
+      : remote ? this._tr('另一端已更新，输入内容尚未应用', 'Remote update · Unapplied input')
+      : this._tr('同步失败', 'Sync failed');
+    const retry = bar.querySelector('button');
+    retry.disabled = offline;
+    retry.textContent = remote ? this._tr('查看更新', 'Review') : this._tr('重试', 'Retry');
+    retry.onclick = () => this._retrySync();
+  }
+
+  async _retrySync({ automatic = false } = {}) {
+    if (!this._online || this._committing || this._loadingSeq) return;
+    const controller = this._controller;
+    const pending = this._pendingDraft;
+    if (this._formDirty && !pending && this._activePlanId && !automatic) {
+      this._openConfirmModal({
+        title: this._tr('重新载入户型', 'Reload plan'),
+        message: this._tr('重新载入会放弃表单里尚未应用的内容。', 'Reloading discards unapplied form changes.'),
+        confirmLabel: this._tr('放弃输入并载入', 'Discard input and reload'),
+        danger: true,
+        onConfirm: () => this._loadHAPlan(this._activePlanId),
+      });
+      return;
+    }
+    if (!await this._flushDraft() || controller !== this._controller || !this.isConnected) return;
+    if (!this._unsubEvent) await this._subscribeEvents();
+    if (!this.isConnected || controller !== this._controller || this._pendingDraft) return;
+    const seq = this._loadSeq;
+    if (!await this._refreshPlanList(false) || seq !== this._loadSeq || this._pendingDraft) return;
+    if (!pending && this._failedTarget && !this._formDirty && this._plans.some(p => p.id === this._failedTarget)) {
+      await this._loadHAPlan(this._failedTarget);
+    } else if (!pending && this._activePlanId) {
+      const listed = this._plans.find(p => p.id === this._activePlanId);
+      const target = listed?.id || this._plans[0]?.id || 'template:apt_100m2';
+      await this._loadHAPlan(target, { keepCamera: Boolean(listed), bindingsOnly: true, background: true });
+    } else if (!this._activePlanId && !controller.canUndo && this._plans.length) {
+      await this._loadHAPlan(this._plans[0].id);
+    }
+    this._updateSyncNotice();
   }
 
   get narrow() { return this._narrow; }
@@ -537,14 +523,20 @@ class HouseControlPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._loadSeq++;
+    this._loadingSeq = null;
+    this._listSeq++;
+    window.removeEventListener('pagehide', this._saveOnLeave);
+    this._saveOnLeave();
+    this._chipObserver?.disconnect();
     this._viewportWatch?.dispose();
     this._viewportWatch = null;
     if (this._unsubEvent) {
       this._unsubEvent();
       this._unsubEvent = null;
     }
-    if (this._saveTimer) clearTimeout(this._saveTimer);
-    if (this._underlayUrl) URL.revokeObjectURL(this._underlayUrl);
+    clearTimeout(this._toastTimer);
+    this._clearUnderlay();
     if (this._modalEscHandler) {
       window.removeEventListener('keydown', this._modalEscHandler);
       this._modalEscHandler = null;
@@ -554,6 +546,8 @@ class HouseControlPanel extends HTMLElement {
       window.removeEventListener('popstate', this._urlLocationHandler);
       this._urlLocationHandler = null;
     }
+    this._board?.destroy();
+    this._board = null;
     this._scene?.dispose();
     this._scene = null;
     this._initialized = false;
@@ -633,7 +627,6 @@ class HouseControlPanel extends HTMLElement {
               <button class="btn active" data-theme-btn="natural" type="button">${this._tr('自然', 'Natural')}</button>
               <button class="btn" data-theme-btn="architectural" type="button">${this._tr('纯白', 'White')}</button>
               <button class="btn" data-theme-btn="night" type="button">${this._tr('夜间', 'Night')}</button>
-              <button class="btn" id="railMode" type="button"></button>
               <button class="btn" id="lowQBtn" type="button" hidden>${this._tr('省电', 'Low-Q')}</button>
               <button class="btn" id="copyPromptBtn" type="button" hidden>${this._tr('复制 AI 提示词', 'Copy AI Prompt')}</button>
               <button class="btn primary" id="enterEditBtn" type="button">${this._tr('✎ 编辑户型', '✎ Edit')}</button>
@@ -646,6 +639,7 @@ class HouseControlPanel extends HTMLElement {
           <div class="underlay-layer" id="underlayLayer" hidden>
             <img id="underlayImg" alt="Floor plan underlay">
           </div>
+          <div id="controlHost"></div>
           <canvas id="stage" aria-label="3D floor plan"></canvas>
           <div class="fallback" id="webglFallback" hidden>
             <div>
@@ -653,11 +647,12 @@ class HouseControlPanel extends HTMLElement {
               <p>${this._tr('请检查浏览器 WebGL 2 硬件加速。右侧校验、绑定与导入导出仍可使用。', 'Check WebGL 2 support. Right-side controls remain active.')}</p>
             </div>
           </div>
-          <div class="toast" id="toast" hidden></div>
+          <div class="toast" id="toast" role="status" hidden></div>
+          <div class="sync-notice" id="syncNotice" role="status" hidden>
+            <span></span><button type="button" class="btn primary">${this._tr('重试', 'Retry')}</button>
+          </div>
 
           <div class="bottom-dock">
-            <button class="btn" id="lightsToggle" type="button" aria-controls="lightDock" aria-expanded="false">${this._tr('灯光', 'Lights')}</button>
-            <div class="light-dock" id="lightDock" hidden></div>
             <div class="room-chips" id="roomChips"></div>
           </div>
         </main>
@@ -675,10 +670,10 @@ class HouseControlPanel extends HTMLElement {
       <div class="modal-backdrop" id="modalBackdrop" hidden></div>
     </div>`;
 
-    this._controller = new CorrectionController(structuredClone(sample100), {
-      onChange: ({ reason, plan, selected }) => {
-        if (this._scene && (reason === 'mutate' || reason === 'undo' || reason === 'redo' || reason === 'load')) {
-          this._scene.setPlan(plan, { keepCamera: reason !== 'load' });
+    this._controller = new CorrectionController(this._pendingDraft?.plan || sample100, {
+      onChange: ({ reason, plan, selected, keepCamera }) => {
+        if (reason !== 'select') {
+          this._scene?.setPlan(plan, { keepCamera: reason !== 'load' || keepCamera });
           this._rebuildLightState();
         }
         if (this._scene) this._scene.setSelected(this._mode === 'edit' ? selected : null);
@@ -692,6 +687,35 @@ class HouseControlPanel extends HTMLElement {
     });
 
     const canvas = root.getElementById('stage');
+    const panel = root.getElementById('panelRoot');
+    panel.dataset.theme = this._theme;
+    const railKey = 'house-control:safe-canvas';
+    try { panel.classList.toggle('safe-canvas', localStorage.getItem(railKey) === 'true'); } catch {}
+    this._board = createSwitchboard(root.getElementById('controlHost'), {
+      chinese: this._zh(), canvas,
+      onMenu: () => root.getElementById('haMenuBtn').click(),
+      onPlan: id => this._loadHAPlan(id),
+      onEdit: () => this._setMode('edit'),
+      onTheme: theme => this._setTheme(theme),
+      onView: view => this._setView(view),
+      onRoom: id => this._focusRoom(id),
+      onSend: (id, percent) => this._toggleLight(id, percent),
+      onFloor: id => {
+        this._focusedRoomId = null;
+        this._scene?.setFloor(id);
+        this._controller.select(null);
+        this._refreshControls();
+      },
+      onZoom: factor => this._scene?.zoomBy(factor),
+      onReset: () => root.getElementById('resetCamBtn').click(),
+      onRail: () => {
+        const safe = panel.classList.toggle('safe-canvas');
+        try { localStorage.setItem(railKey, String(safe)); } catch {}
+        this._refreshControls();
+        this._viewportWatch?.settle();
+      },
+    });
+    this._placeCanvas();
     try {
       this._scene = createFloorPlanScene(canvas, this._controller.plan, {
         theme: this._theme,
@@ -713,9 +737,8 @@ class HouseControlPanel extends HTMLElement {
             this._controller.select(null);
           }
         },
-        onLightToggle: (id) => {
-          this._toggleLight(id);
-        },
+        onProject: (points, degrees) => this._board?.project(points, degrees),
+        onLightToggle: id => this._pickLight(id),
         onMoveFurniture: ({ id, position }) => {
           if (this._mode !== 'edit') return;
           this._controller.moveFurniture(id, position);
@@ -724,34 +747,39 @@ class HouseControlPanel extends HTMLElement {
     } catch (err) {
       console.warn('House Control Studio WebGL unavailable:', err);
       root.getElementById('webglFallback').hidden = false;
+      this._board.setUnavailable(true);
     }
 
-    const panel = root.getElementById('panelRoot');
-    const railMode = root.getElementById('railMode');
-    const railKey = 'house-control:host-inset';
-    const setRail = (hostInset) => {
-      panel.classList.toggle('host-inset', hostInset);
-      railMode.setAttribute('aria-pressed', String(hostInset));
-      railMode.textContent = hostInset ? this._tr('侧栏：由系统预留', 'Rail: system') : this._tr('侧栏：自动', 'Rail: auto');
-    };
-    let manual = false;
-    try { manual = localStorage.getItem(railKey) === 'true'; } catch {}
-    setRail(manual);
-    railMode.onclick = () => {
-      manual = !manual;
-      setRail(manual);
-      try { localStorage.setItem(railKey, String(manual)); } catch {}
-    };
     this._viewportWatch = watchViewport(this, panel, () => this._scene?.resize());
     this._wireTopbar();
+    root.getElementById('tabBody').addEventListener('input', event => {
+      if (event.target.matches('input:not([type=file]),select,textarea')) this._formDirty = true;
+    });
     this._updateTopbarState();
 
     this._urlLocationHandler = () => this._applyUrlIntent();
     window.addEventListener('location-changed', this._urlLocationHandler);
     window.addEventListener('popstate', this._urlLocationHandler);
+    window.addEventListener('pagehide', this._saveOnLeave);
+    this._chipObserver = new ResizeObserver(() => this._revealActiveRoom());
+    this._chipObserver.observe(root.getElementById('roomChips'));
 
-    await this._refreshPlanList(true, intent.planId);
-    await this._subscribeEvents();
+    const controller = this._controller;
+    if (this._pendingDraft) {
+      this._renderRoomChips();
+      this._renderSidebar();
+    }
+    await this._refreshPlanList(true, intent.planId || this._activePlanId);
+    if (this.isConnected && this._controller === controller) await this._subscribeEvents();
+  }
+
+  _placeCanvas() {
+    if (!this._board) return;
+    const root = this.shadowRoot;
+    const canvas = this._board.canvas;
+    const host = root.getElementById('controlHost');
+    if (this._mode === 'edit') host.after(canvas);
+    else host.querySelector('.hc-render').prepend(canvas);
   }
 
   _setMode(nextMode) {
@@ -766,15 +794,17 @@ class HouseControlPanel extends HTMLElement {
       shell.classList.toggle('mode-control', mode === 'control');
       shell.classList.toggle('mode-edit', mode === 'edit');
     }
+    this._placeCanvas();
     this._scene?.setEditable(mode === 'edit');
     if (mode === 'control') {
+      void this._flushDraft();
       this._controller?.select(null);
       this._scene?.setSelected(null);
+      this._scene?.focusRoom(this._focusedRoomId);
     } else {
       this._renderSidebar();
     }
     this._updateTopbarState();
-    this._renderLightDock();
     this._renderRoomChips();
     requestAnimationFrame(() => this._scene?.resize());
   }
@@ -782,9 +812,10 @@ class HouseControlPanel extends HTMLElement {
   _updateTopbarState() {
     const r = this.shadowRoot;
     if (!r) return;
+    this._refreshControls();
     const isEdit = this._mode === 'edit';
     const isAdmin = this._isAdmin();
-    const canPublish = Boolean(this._activePlanId && this._hasDraft);
+    const canPublish = Boolean(this._activePlanId && (this._hasDraft || this._pendingDraft));
 
     const brandMode = r.getElementById('brandMode');
     if (brandMode) {
@@ -800,8 +831,7 @@ class HouseControlPanel extends HTMLElement {
     if (lowQBtn) lowQBtn.hidden = !isEdit;
     const copyPromptBtn = r.getElementById('copyPromptBtn');
     if (copyPromptBtn) copyPromptBtn.hidden = !isEdit;
-    const livePill = r.getElementById('livePill');
-    if (livePill) livePill.hidden = !isEdit;
+    this._updateSyncNotice();
     const enterEditBtn = r.getElementById('enterEditBtn');
     if (enterEditBtn) enterEditBtn.hidden = isEdit || !isAdmin;
     const donePublishBtn = r.getElementById('donePublishBtn');
@@ -827,34 +857,12 @@ class HouseControlPanel extends HTMLElement {
     more.closest('.topbar').onkeydown = (event) => {
       if (event.key === 'Escape') { close(); more.focus(); }
     };
-    const toggle = r.getElementById('lightsToggle');
-    toggle.onclick = () => {
-      const open = toggle.parentElement.classList.toggle('show-lights');
-      toggle.setAttribute('aria-expanded', String(open));
-      toggle.textContent = open ? this._tr('房间', 'Rooms') : this._tr('灯光', 'Lights');
-    };
     r.getElementById('extraTools').prepend(r.getElementById('newPlanBtn'));
     r.getElementById('haMenuBtn').onclick = () => {
       this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true }));
     };
     r.getElementById('planSelect').onchange = async (ev) => {
-      const val = ev.target.value;
-      if (val.startsWith('template:')) {
-        const key = val.slice('template:'.length);
-        const tpl = BUILTIN_TEMPLATES[key];
-        if (tpl) {
-          this._activePlanId = null;
-          this._planSource = 'template';
-          this._hasDraft = false;
-          this._hasPublished = false;
-          this._bindings = {};
-          this._areaBindings = {};
-          this._focusedRoomId = null;
-          this._controller.setPlan(structuredClone(tpl.plan));
-        }
-        return;
-      }
-      await this._loadHAPlan(val);
+      await this._loadHAPlan(ev.target.value);
     };
     r.getElementById('draftIndicator').onclick = () => this._setMode('edit');
     r.getElementById('enterEditBtn').onclick = () => this._setMode('edit');
@@ -866,7 +874,7 @@ class HouseControlPanel extends HTMLElement {
     r.getElementById('resetCamBtn').onclick = () => {
       this._focusedRoomId = null;
       this._scene?.resetView();
-      this._renderLightDock();
+      this._refreshControls();
       this._renderRoomChips();
     };
     r.getElementById('lowQBtn').onclick = () => {
@@ -891,12 +899,36 @@ class HouseControlPanel extends HTMLElement {
     this._focusedRoomId = roomId || null;
     this._scene?.focusRoom(this._focusedRoomId);
     this._renderRoomChips();
-    this._renderLightDock();
+    this._refreshControls();
   }
 
   _rebuildLightState() {
     if (!this._controller?.plan) return;
-    this._lightPlan = prepare({ plan: this._controller.plan, bindings: this._bindings || {} });
+    // A replacement binding can reuse the same anchor ID. A drag started
+    // against the previous entity must never finish against the new one.
+    this._board?.cancelAdjustment();
+    for (const id of this._lightPlan?.links.keys() || []) {
+      this._scene?.setLightState(id, readLamp(null));
+    }
+    // Incomplete drafts must stay editable, but must not send light commands.
+    this._lightPlan = this._lightStore = null;
+    if (!this._controller.validation.valid) {
+      this._refreshControls();
+      return;
+    }
+    try {
+      this._lightPlan = prepare({ plan: this._controller.plan, bindings: this._bindings || {} },
+        { saved: true, hasStaleBindings: this._hasStaleBindings });
+      if (this._activePlanId) this._lightPlan.demo = false;
+    } catch (error) {
+      // An invalid binding must never interrupt the pending edit or its save.
+      this._refreshControls();
+      this._toast(error.message);
+      return;
+    }
+    if (this._lightPlan.hasStaleBindings) {
+      this._toast(this._tr('部分灯位已移除，请复核设备绑定', 'Some light anchors are missing. Review bindings.'));
+    }
     this._lightStore = makeStore(this._lightPlan);
     this._lightLastStates.clear();
     this._syncLights(true);
@@ -924,91 +956,84 @@ class HouseControlPanel extends HTMLElement {
         changed = true;
       }
     }
-    if (changed) this._renderLightDock();
+    if (changed) this._refreshControls();
   }
 
   async _toggleLight(anchorId, percent) {
     if (!this._lightPlan || !this._lightStore) return;
-    if (this._lightPlan.demo || !this._lightPlan.links.has(anchorId)) {
+    if (this._mode !== 'control' || (!this._lightPlan.demo && !this._lightPlan.links.has(anchorId))) return;
+    if (this._lightPlan.demo) {
       const lamp = this._lightStore.state.lights[anchorId];
       if (!lamp) return;
-      this._lightStore.update(anchorId, percent === undefined ? { on: !lamp.on } : { brightness: percent / 100 });
+      if (this._activePlanId) return;
+      this._lightStore.update(anchorId, percent === undefined ? { on: !lamp.on } : { on: true, brightness: percent / 100 });
       this._scene?.setLightState(anchorId, this._lightStore.state.lights[anchorId]);
-      this._renderLightDock();
+      this._refreshControls();
       return;
     }
+    const entity = this._lightPlan.links.get(anchorId);
+    if (this._pendingLights.has(entity)) return;
+    this._pendingLights.add(entity);
+    this._refreshControls();
     try {
       await command(this._hass, this._lightPlan.links, anchorId, percent);
     } catch (err) {
       this._toast(err?.message || this._tr('灯光控制失败，请检查设备权限', 'Light control failed'));
+    } finally {
+      this._pendingLights.delete(entity);
+      if (this.isConnected) this._refreshControls();
     }
   }
 
-  _renderLightDock() {
-    const dock = this.shadowRoot.getElementById('lightDock');
-    if (!dock) return;
-    if (this._mode !== 'control' || !this._lightPlan || !this._lightStore) {
-      dock.hidden = true;
-      return;
+  _pickLight(id) {
+    if (!this._board || !this._lightPlan || this._mode !== 'control') return;
+    const { demo, links } = this._lightPlan;
+    if (!demo && !links.has(id)) return;
+    const floor = this._scene?.floorId;
+    const match = lamps => lamps.find(l => demo ? l.id === id : links.get(l.id) === links.get(id));
+    let target = match(visibleLamps(this._lightPlan, floor, this._focusedRoomId));
+    if (!target && this._focusedRoomId) {
+      this._focusRoom(null);
+      target = match(visibleLamps(this._lightPlan, floor, null));
     }
-    const { model, links, demo } = this._lightPlan;
-    const floorId = this._scene?.floorId || model.levels[0]?.id;
-    const visibleLights = visibleLamps(this._lightPlan, floorId, this._focusedRoomId);
+    if (target) this._board.selectLight(target.id);
+  }
 
-    if (!visibleLights.length) {
-      dock.hidden = true;
-      return;
-    }
-
-    dock.hidden = false;
-    dock.replaceChildren();
-
-    const activeCount = visibleLights.filter((l) => this._lightStore.state.lights[l.id]?.on).length;
-    const summary = document.createElement('span');
-    summary.className = 'light-summary';
-    summary.textContent = activeCount > 0
-      ? this._tr(`${activeCount} 盏灯亮着`, `${activeCount} on`)
-      : this._tr('未开灯', 'All off');
-    dock.append(summary);
-
-    for (const lamp of visibleLights) {
-      const st = this._lightStore.state.lights[lamp.id];
-      if (!st) continue;
-      const dim = st.dimmable && (demo || links.get(lamp.id)?.startsWith('light.'));
-      const pct = Math.max(1, Math.round((st.brightness ?? 1) * 100));
-      const pill = document.createElement('div');
-      pill.className = `light-pill${st.on ? ' on' : ''}${st.available ? '' : ' unavailable'}`;
-
-      const stateText = !st.available
-        ? this._tr('不可用', 'Unavailable')
-        : (!st.on ? this._tr('已关闭', 'Off') : (dim ? `${pct}%` : this._tr('已打开', 'On')));
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'light-pill-btn';
-      btn.disabled = !st.available;
-      btn.innerHTML = `<span class="light-pill-icon">${glyph(lamp.type || 'bulb')}</span>
-        <span class="light-pill-meta"><b>${esc(lamp.name || lamp.id)}</b><small>${esc(stateText)}</small></span>`;
-      btn.onclick = () => this._toggleLight(lamp.id);
-      pill.append(btn);
-
-      if (dim && st.on && st.available) {
-        const slider = document.createElement('input');
-        slider.type = 'range';
-        slider.min = '1';
-        slider.max = '100';
-        slider.value = String(pct);
-        slider.setAttribute('aria-label', `${lamp.name || lamp.id} ${this._tr('亮度', 'brightness')}`);
-        const metaSmall = btn.querySelector('small');
-        slider.oninput = () => {
-          if (metaSmall) metaSmall.textContent = `${slider.value}%`;
-        };
-        slider.onchange = () => this._toggleLight(lamp.id, slider.valueAsNumber);
-        pill.append(slider);
-      }
-
-      dock.append(pill);
-    }
+  _refreshControls() {
+    if (!this._board || this._mode !== 'control' || !this._controller) return;
+    const plan = this._controller.plan;
+    const floors = plan.floors || [];
+    const floor = floors.find(f => f.id === this._scene?.floorId) || floors[0];
+    const lighting = this._lightPlan;
+    const demo = lighting?.demo && !this._activePlanId;
+    const visible = lighting && this._lightStore && (demo || lighting.links.size)
+      ? visibleLamps(lighting, floor?.id, this._focusedRoomId) : [];
+    const lights = visible.map(lamp => {
+      const entity = lighting.links.get(lamp.id);
+      const light = this._lightStore.state.lights[lamp.id];
+      return {
+        id: lamp.id, name: lamp.name || lamp.id, on: light.on,
+        percent: light.on ? Math.max(1, Math.round(light.brightness * 100)) : 0,
+        dimmable: light.dimmable && (demo || entity?.startsWith('light.')),
+        available: light.available && (demo || this._online),
+        busy: this._pendingLights.has(entity),
+      };
+    });
+    const count = lights.filter(l => l.on && l.available).length;
+    let status = count ? this._tr(`${count} 盏灯亮着`, `${count} on`) : this._tr('未开灯', 'All off');
+    if (!lights.length) {
+      if (lighting?.hasStaleBindings) status = this._tr('没有有效绑定', 'No valid bindings');
+      else if (this._focusedRoomId) status = this._tr('此房间没有可控灯具', 'No lights in room');
+      else status = this._tr('尚未绑定灯光', 'No lights linked');
+    } else if (lights.every(l => !l.available)) status = this._tr('灯具不可用', 'Lights unavailable');
+    this._board.update({
+      planId: this._selectedPlan, title: plan.name || plan.id, status, lights,
+      plans: Array.from(this.shadowRoot.getElementById('planSelect').options, opt => ({ id: opt.value, name: opt.text })),
+      hint: demo ? this._tr('演示', 'Demo') : this._hasDraft ? this._tr('草稿', 'Draft') : '',
+      floors, floorId: floor?.id, rooms: floor?.rooms || [], roomId: this._focusedRoomId,
+      theme: this._theme, view: this._viewMode, canEdit: this._isAdmin(),
+      safeCanvas: this.shadowRoot.getElementById('panelRoot').classList.contains('safe-canvas'),
+    });
   }
 
   _closeModal() {
@@ -1035,8 +1060,9 @@ class HouseControlPanel extends HTMLElement {
       if (ev.key === 'Escape') this._closeModal();
     };
     window.addEventListener('keydown', this._modalEscHandler);
-    const closeBtn = backdrop.querySelector('[data-modal-close]');
-    if (closeBtn) closeBtn.onclick = () => this._closeModal();
+    backdrop.querySelectorAll('[data-modal-close]').forEach(btn => {
+      btn.onclick = () => this._closeModal();
+    });
     return backdrop;
   }
 
@@ -1154,15 +1180,25 @@ class HouseControlPanel extends HTMLElement {
     submitBtn.onclick = async () => {
       const planId = idIn.value.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '_');
       const name = nameIn.value.trim() || planId;
-      if (!planId) {
+      if (!/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(planId) || planId.includes('..')) {
         this._toast(this._tr('请输入有效的户型 ID', 'Enter a valid plan ID'));
+        return;
+      }
+      if (this._plans.some(p => p.id === planId)) {
+        idIn.setCustomValidity(this._tr('该户型 ID 已存在', 'This plan ID already exists'));
+        idIn.reportValidity();
+        idIn.setCustomValidity('');
         return;
       }
       const seed = backdrop.querySelector('input[name="planSeed"]:checked')?.value || 'blank';
       submitBtn.disabled = true;
       try {
+        if (!await this._flushDraft()) {
+          submitBtn.disabled = false;
+          return;
+        }
         if (seed === 'sample') {
-          await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: planId, plan: { ...structuredClone(sample100), id: planId, name } });
+          await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: planId, expected_revision: 0, plan: { ...structuredClone(sample100), id: planId, name } });
         } else {
           await this._hass.callWS({ type: 'house_control/plans/create', plan_id: planId, name, theme: this._theme });
         }
@@ -1179,6 +1215,7 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _openConfirmModal({ title, message, confirmLabel, danger = false, onConfirm }) {
+    const reviewed = this._controller.plan;
     const backdrop = this._openModal(`
       <div class="modal-head">
         <h2>${esc(title)}</h2>
@@ -1195,12 +1232,17 @@ class HouseControlPanel extends HTMLElement {
     if (!backdrop) return;
     backdrop.querySelector('#modalConfirmOk').onclick = async () => {
       this._closeModal();
+      if (reviewed !== this._controller.plan) {
+        this._toast(this._tr('户型已更新，请重新核对后确认', 'The plan changed. Review it before confirming.'));
+        return;
+      }
       await onConfirm();
     };
   }
 
   _confirmPublish({ exitAfterPublish = false } = {}) {
-    if (!this._activePlanId || !this._hasDraft) return;
+    const planId = this._activePlanId;
+    if (!planId || (!this._hasDraft && !this._pendingDraft)) return;
     this._openConfirmModal({
       title: this._tr('确认发布正式户型', 'Publish Floor Plan'),
       message: this._tr(
@@ -1209,17 +1251,38 @@ class HouseControlPanel extends HTMLElement {
       ),
       confirmLabel: this._tr('确认发布', 'Publish Live'),
       onConfirm: async () => {
-        try {
-          await this._hass.callWS({ type: 'house_control/plans/publish', plan_id: this._activePlanId, confirm: true });
-          this._toast(this._tr('已正式发布！仪表盘卡片已同步更新', 'Published live!'));
-          await this._refreshPlanList(false);
-          await this._loadHAPlan(this._activePlanId, { keepCamera: true });
+        if (await this._commitPlanAction(planId, 'publish', { confirm: true })) {
+          this._toast(this._tr('已正式发布', 'Published live!'));
           if (exitAfterPublish) this._setMode('control');
-        } catch (err) {
-          this._toast(err.message || 'Publish failed');
         }
       },
     });
+  }
+
+  // A confirmation applies to the draft on screen, never to a later selection.
+  async _commitPlanAction(planId, action, fields = {}) {
+    if (this._committing || this._loadingSeq || planId !== this._activePlanId) return false;
+    const shell = this.shadowRoot.getElementById('appShell');
+    this._committing = true;
+    shell.inert = true;
+    try {
+      if (!await this._flushDraft() || planId !== this._activePlanId) return false;
+      await this._hass.callWS({
+        type: 'house_control/plans/' + action, plan_id: planId,
+        expected_revision: this._serverRevision, ...fields,
+      });
+      await this._refreshPlanList(false);
+      if (planId !== this._activePlanId) return false;
+      const removed = action === 'discard_draft' && !this._hasPublished;
+      const target = removed ? this._plans[0]?.id || 'template:apt_100m2' : planId;
+      return await this._loadHAPlan(target, { keepCamera: !removed });
+    } catch (err) {
+      this._toast(err.message || this._tr('操作失败', 'Action failed'));
+      return false;
+    } finally {
+      shell.inert = false;
+      this._committing = false;
+    }
   }
 
   _setTheme(theme) {
@@ -1227,47 +1290,83 @@ class HouseControlPanel extends HTMLElement {
     this._theme = theme;
     this.shadowRoot.getElementById('panelRoot').dataset.theme = theme;
     this._scene?.setTheme(theme);
+    this._refreshControls();
     this.shadowRoot.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.toggle('active', b.dataset.themeBtn === theme));
   }
 
   _setView(mode) {
     this._viewMode = mode;
     this._scene?.setViewMode(mode);
+    this._refreshControls();
     this.shadowRoot.getElementById('viewIsoBtn').classList.toggle('active', mode === 'isometric');
     this.shadowRoot.getElementById('viewTopBtn').classList.toggle('active', mode === 'top');
   }
 
   async _subscribeEvents() {
-    if (!this._hass?.connection?.subscribeEvents) return;
+    if (!this._hass?.connection?.subscribeEvents || this._unsubEvent || this._subscribing === this._controller) return;
+    this._subscribing = this._controller;
+    const controller = this._controller;
     try {
-      this._unsubEvent = await this._hass.connection.subscribeEvents(async (ev) => {
+      const unsubscribe = await this._hass.connection.subscribeEvents(async (ev) => {
         const pid = ev?.data?.plan_id;
         const action = ev?.data?.action;
+        if (this._controller !== controller || !this.isConnected || this._committing) return;
+        const seq = this._loadSeq;
+        const firstPlan = !this._plans.length && !this._activePlanId && !controller.canUndo;
         await this._refreshPlanList(false);
-        if (pid && (!this._activePlanId || this._activePlanId === pid)) {
-          await this._loadHAPlan(pid, { keepCamera: this._activePlanId === pid });
+        if (seq !== this._loadSeq || this._loadingSeq || this._pendingDraft || this._committing) return;
+        if (pid && (this._activePlanId === pid || firstPlan)) {
+          const listed = this._plans.find(p => p.id === pid);
+          if (action === 'draft_saved' && listed?.draftRevision === this._serverRevision && this._hasDraft) return;
+          if (this._formDirty) {
+            this._remoteChanged = true;
+            this._updateSyncNotice();
+            return;
+          }
+          if (action === 'draft_discarded' && !listed) {
+            await this._loadHAPlan(this._plans[0]?.id || 'template:apt_100m2', { background: true });
+            return;
+          }
+          if (!await this._loadHAPlan(pid, { keepCamera: !firstPlan, bindingsOnly: action === 'bindings_saved', background: true })) return;
           this._toast(this._tr(`实时同步：${pid}（${action}）`, `Live update: ${pid} (${action})`));
         }
       }, 'house_control_plan_updated');
-    } catch { /* ignore if connection unavailable */ }
+      if (this.isConnected && this._controller === controller) {
+        this._unsubEvent = unsubscribe;
+        this._subscriptionError = false;
+      }
+      else unsubscribe();
+    } catch {
+      if (this._controller === controller) this._subscriptionError = true;
+    } finally {
+      if (this._subscribing === controller) this._subscribing = null;
+      if (this._controller === controller && this.isConnected) this._updateSyncNotice();
+    }
   }
 
   async _refreshPlanList(autoLoadFirst = false, preferredPlanId = null) {
+    const seq = ++this._listSeq;
     try {
       const [plansRes, ctxRes] = await Promise.all([
         this._hass.callWS({ type: 'house_control/plans/list' }),
-        this._hass.callWS({ type: 'house_control/ha_context' }),
+        this._hass.callWS({ type: 'house_control/ha_context' }).catch(() => this._haContext),
       ]);
+      if (seq !== this._listSeq) return;
+      this._loadError = false;
       this._plans = plansRes?.plans || [];
       this._haContext = ctxRes || { floors: [], areas: [], entities: [] };
-    } catch {
-      this._plans = [];
+    } catch (err) {
+      if (seq !== this._listSeq) return;
+      this._toast(err.message || this._tr('加载户型列表失败', 'Could not load plans'));
+      this._loadError = true;
+      this._updateSyncNotice();
+      return false;
     }
 
     const sel = this.shadowRoot.getElementById('planSelect');
     sel.replaceChildren();
     for (const p of this._plans) {
-      const tag = p.hasDraft ? (p.hasPublished ? ' [草稿]' : ' [新草稿]') : '';
+      const tag = p.hasDraft ? (p.hasPublished ? this._tr(' [草稿]', ' [Draft]') : this._tr(' [新草稿]', ' [New draft]')) : '';
       const fullName = `${p.name} (${p.id})${tag}`;
       const option = new Option(this._plans.length === 1 ? p.name || p.id : fullName, p.id);
       option.title = fullName;
@@ -1277,71 +1376,178 @@ class HouseControlPanel extends HTMLElement {
       sel.add(new Option(t.label, `template:${k}`));
     }
 
-    if (autoLoadFirst && preferredPlanId && this._plans.some((p) => p.id === preferredPlanId)) {
-      await this._loadHAPlan(preferredPlanId);
-    } else if (autoLoadFirst && this._plans.length > 0) {
-      await this._loadHAPlan(this._plans[0].id);
-    } else if (this._activePlanId && this._plans.some((p) => p.id === this._activePlanId)) {
-      sel.value = this._activePlanId;
-    } else if (autoLoadFirst) {
-      sel.value = 'template:apt_100m2';
-      this._controller.setPlan(structuredClone(sample100));
+    sel.value = this._selectedPlan;
+    this._refreshControls();
+    if (autoLoadFirst) {
+      const preferred = this._plans.find(p => p.id === preferredPlanId);
+      return this._loadHAPlan(preferred?.id || this._plans[0]?.id || 'template:apt_100m2');
     }
-    this._renderSidebar();
-    this._renderRoomChips();
-    this._updateTopbarState();
+    return true;
   }
 
-  async _loadHAPlan(planId, { keepCamera = false } = {}) {
+  async _loadHAPlan(planId, { keepCamera = false, bindingsOnly = false, discardLocal = false, background = false } = {}) {
+    const seq = ++this._loadSeq;
+    this._loadingSeq = seq;
+    const sel = this.shadowRoot.getElementById('planSelect');
+    sel.value = this._selectedPlan;
     try {
-      const res = await this._hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target: 'auto' });
-      this._activePlanId = planId;
+      if ((!discardLocal && !await this._flushDraft()) || seq !== this._loadSeq) return false;
+      const previous = this._controller.plan;
+      const template = planId.startsWith('template:') && BUILTIN_TEMPLATES[planId.slice(9)];
+      const res = template
+        ? { plan: template.plan, source: 'template' }
+        : await this._hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target: 'auto' });
+      // A slower selection or live refresh cannot replace newer local work.
+      if (seq !== this._loadSeq || this._controller.plan !== previous) return false;
+      if (!res?.plan) throw new Error(this._tr('未找到户型', 'Plan not found'));
+      if (background && this._formDirty) {
+        this._remoteChanged = true;
+        this._updateSyncNotice();
+        return false;
+      }
+      if (discardLocal) {
+        this._pendingDraft = null;
+        this._saveError = false;
+      }
+      this._loadError = false;
+      this._failedTarget = null;
+      this._bindings = res.bindings || {};
+      this._hasStaleBindings = res.hasStaleBindings === true;
+      this._areaBindings = res.areaBindings || {};
+      this._suggestions = null;
+      if (bindingsOnly && planId === this._selectedPlan && this._serverRevision === res.plan.metadata?.revision) {
+        this._rebuildLightState();
+        if (this._tab === 'bindings' && !this._formDirty) this._renderSidebar();
+        return true;
+      }
+      if (planId !== this._selectedPlan) this._clearUnderlay();
+      this._selectedPlan = planId;
+      this._activePlanId = template ? null : planId;
+      this._serverRevision = res.plan.metadata?.revision ?? 0;
       this._planSource = res.source;
       this._hasDraft = Boolean(res.hasDraft);
       this._hasPublished = Boolean(res.hasPublished);
-      this._bindings = res.bindings || {};
-      this._areaBindings = res.areaBindings || {};
-      this._suggestions = null;
-      this._focusedRoomId = null;
-      this.shadowRoot.getElementById('planSelect').value = planId;
-      this._controller.setPlan(res.plan, { resetHistory: !keepCamera });
-      if (keepCamera && this._scene) this._scene.setPlan(res.plan, { keepCamera: true });
-      const revRes = await this._hass.callWS({ type: 'house_control/plans/revisions', plan_id: planId });
-      this._revisions = revRes?.revisions || [];
-      this._rebuildLightState();
-      this._renderSidebar();
-      this._renderRoomChips();
-      this._updateTopbarState();
+      this._revisions = [];
+      if (!keepCamera || !res.plan.floors?.some(f => f.rooms?.some(r => r.id === this._focusedRoomId))) {
+        this._focusedRoomId = null;
+        this._scene?.focusRoom(null);
+      }
+      sel.value = planId;
+      this._controller.setPlan(res.plan, { keepCamera });
+      if (!template) void this._refreshRevisions(planId);
+      return true;
     } catch (err) {
-      this._toast(err.message || `Failed to load ${planId}`);
+      if (seq === this._loadSeq) {
+        this._toast(err.message || `Failed to load ${planId}`);
+        this._failedTarget = planId;
+        this._loadError = true;
+        this._updateSyncNotice();
+      }
+      return false;
+    } finally {
+      if (this._loadingSeq === seq) this._loadingSeq = null;
     }
+  }
+
+  async _refreshRevisions(planId) {
+    const seq = this._loadSeq;
+    try {
+      const res = await this._hass.callWS({ type: 'house_control/plans/revisions', plan_id: planId });
+      if (seq !== this._loadSeq || planId !== this._activePlanId) return;
+      this._revisions = res?.revisions || [];
+      if (this._tab === 'revisions') this._renderSidebar();
+    } catch (err) {
+      if (seq === this._loadSeq && this._tab === 'revisions') this._toast(err.message || 'History unavailable');
+    }
+  }
+
+  _clearUnderlay() {
+    if (this._underlayUrl) URL.revokeObjectURL(this._underlayUrl);
+    this._underlayUrl = null;
+    const layer = this.shadowRoot.getElementById('underlayLayer');
+    if (layer) layer.hidden = true;
+    this.shadowRoot.getElementById('underlayImg')?.removeAttribute('src');
   }
 
   _scheduleAutoSaveDraft() {
     if (!this._activePlanId) return;
-    if (this._saveTimer) clearTimeout(this._saveTimer);
-    this._saveTimer = setTimeout(async () => {
-      try {
-        await this._hass.callWS({
-          type: 'house_control/plans/save_draft',
-          plan_id: this._activePlanId,
-          plan: this._controller.plan,
+    // CorrectionController replaces the plan on every operation. Capture the
+    // snapshot with its ID instead of reading the current dropdown later.
+    this._pendingDraft = { plan_id: this._activePlanId, plan: this._controller.plan };
+    clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => this._flushDraft(), 650);
+  }
+
+  _flushDraft() {
+    clearTimeout(this._saveTimer);
+    if (this._saving) return this._saving;
+    if (!this._pendingDraft) return Promise.resolve(true);
+    this._saving = this._savePendingDrafts().finally(() => { this._saving = null; });
+    return this._saving;
+  }
+
+  async _savePendingDrafts() {
+    try {
+      while (this._pendingDraft) {
+        const draft = this._pendingDraft;
+        const saved = await this._hass.callWS({
+          type: 'house_control/plans/save_draft', ...draft, expected_revision: this._serverRevision,
         });
-        this._hasDraft = true;
-        this._planSource = 'draft';
-        this._updateTopbarState();
-        this._renderSidebar();
-        this._toast(this._tr('修改已自动保存至草稿', 'Saved changes to draft'));
-      } catch (err) {
-        this._toast(err.message || 'Save failed');
+        this._serverRevision = saved.revision;
+        if (saved.plan?.metadata && this._controller.plan === draft.plan) {
+          this._controller.plan.metadata = saved.plan.metadata;
+        }
+        if (draft === this._pendingDraft) this._pendingDraft = null;
       }
-    }, 650);
+      this._saveError = false;
+      this._hasDraft = true;
+      this._planSource = 'draft';
+      if (this.isConnected) {
+        this._updateTopbarState();
+        void this._refreshRevisions(this._activePlanId);
+        this._toast(this._tr('修改已自动保存至草稿', 'Saved changes to draft'));
+      }
+      return true;
+    } catch (err) {
+      this._saveError = true;
+      this._updateSyncNotice();
+      if (this.isConnected && err.code === 'REVISION_CONFLICT') {
+        this._openConfirmModal({
+          title: this._tr('草稿版本冲突', 'Draft changed elsewhere'),
+          message: this._tr('你的修改尚未保存。取消后可在「对照户型图」导出副本，或放弃本地修改并重新加载。', 'Changes were not saved. Cancel to export a copy under Tools, or discard local edits and reload.'),
+          confirmLabel: this._tr('放弃本地修改并重新加载', 'Discard local edits and reload'),
+          danger: true,
+          onConfirm: async () => {
+            await this._loadHAPlan(this._activePlanId, { discardLocal: true });
+          },
+        });
+      } else {
+        this._toast(err.message || this._tr('草稿保存失败，请重试', 'Save failed. Please retry.'));
+      }
+      return false;
+    }
   }
 
   _renderRoomChips() {
     const chips = this.shadowRoot.getElementById('roomChips');
     if (!chips || !this._controller) return;
     chips.replaceChildren();
+    const floors = this._controller.plan.floors || [];
+    const floor = floors.find(f => f.id === this._scene?.floorId) || floors[0];
+    if (floors.length > 1 && this._scene) {
+      const picker = document.createElement('select');
+      picker.className = 'ctrl';
+      picker.setAttribute('aria-label', this._tr('楼层', 'Floor'));
+      for (const f of floors) picker.add(new Option(f.name || f.id, f.id));
+      picker.value = floor.id;
+      picker.onchange = () => {
+        this._focusedRoomId = null;
+        this._scene.setFloor(picker.value);
+        this._controller.select(null);
+        this._refreshControls();
+      };
+      chips.append(picker);
+    }
     const isAllActive = this._mode === 'control'
       ? !this._focusedRoomId
       : !this._controller.selected;
@@ -1354,12 +1560,11 @@ class HouseControlPanel extends HTMLElement {
       if (this._mode === 'edit') this._controller.select(null);
       else {
         this._renderRoomChips();
-        this._renderLightDock();
+        this._refreshControls();
       }
     };
     chips.append(allBtn);
 
-    const floor = this._controller.plan.floors?.[0];
     for (const r of floor?.rooms || []) {
       const active = this._mode === 'control'
         ? this._focusedRoomId === r.id
@@ -1377,11 +1582,27 @@ class HouseControlPanel extends HTMLElement {
       };
       chips.append(btn);
     }
+    this._revealActiveRoom();
+  }
+
+  _revealActiveRoom() {
+    const chips = this.shadowRoot.getElementById('roomChips');
+    const active = chips?.querySelector('.active');
+    if (!active || !chips.clientWidth) return;
+    const bar = chips.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    // Scroll this strip alone. scrollIntoView also moves the outer HA page.
+    if (active === chips.querySelector('button')) chips.scrollLeft = 0;
+    else if (item.left < bar.left) chips.scrollLeft += item.left - bar.left - 4;
+    else if (item.right > bar.right) chips.scrollLeft += item.right - bar.right + 4;
   }
 
   _renderSidebar() {
     const body = this.shadowRoot.getElementById('tabBody');
     if (!body || !this._controller) return;
+    this._formDirty = false;
+    this._remoteChanged = false;
+    this._updateSyncNotice();
     if (this._tab === 'edit') this._renderEditTab(body);
     else if (this._tab === 'bindings') this._renderBindingsTab(body);
     else if (this._tab === 'revisions') this._renderRevisionsTab(body);
@@ -1396,7 +1617,7 @@ class HouseControlPanel extends HTMLElement {
     const introHtml = `<div class="tab-intro">${this._tr('调整房间名称、地板材质、家具位置尺寸与比例，并查看校验结果。', 'Edit room names, floor materials, furniture placement/size, scale, and validation.')}</div>`;
 
     const draftSection = this._activePlanId
-      ? (this._hasDraft
+      ? (this._hasDraft || this._pendingDraft
           ? `<div class="draft-banner">
               <div style="font-size:12.5px;font-weight:600">${this._tr('当前正在预览草稿 · 确认无误后发布到仪表盘', 'Viewing Draft · Confirm to publish live')}</div>
               <div class="row">
@@ -1449,7 +1670,8 @@ class HouseControlPanel extends HTMLElement {
       `;
     } else if (sel.kind === 'furniture') {
       const f = sel.object;
-      const d = f.dimensions || { width: 1, depth: 1, height: 0.8 };
+      const d = val.normalized?.floors.find(floor => floor.id === sel.floorId)
+        ?.furniture.find(item => item.id === f.id)?.dimensions || f.dimensions || {};
       inspectorHtml = `
         <h3>${this._tr('家具', 'Furniture')} · ${esc(f.id)}</h3>
         <div class="grid-2">
@@ -1518,9 +1740,9 @@ class HouseControlPanel extends HTMLElement {
           confirmLabel: this._tr('确认放弃', 'Discard'),
           danger: true,
           onConfirm: async () => {
-            await this._hass.callWS({ type: 'house_control/plans/discard_draft', plan_id: this._activePlanId });
-            this._toast(this._tr('草稿已放弃', 'Draft discarded'));
-            await this._refreshPlanList(true);
+            if (await this._commitPlanAction(this._activePlanId, 'discard_draft')) {
+              this._toast(this._tr('草稿已放弃', 'Draft discarded'));
+            }
           },
         });
       };
@@ -1547,13 +1769,7 @@ class HouseControlPanel extends HTMLElement {
     if (body.querySelector('#applyFurnBtn')) {
       body.querySelector('#rotMinus').onclick = () => this._controller.rotateFurniture(sel.object.id, { delta: -90 });
       body.querySelector('#rotPlus').onclick = () => this._controller.rotateFurniture(sel.object.id, { delta: 90 });
-      body.querySelector('#applyFurnBtn').onclick = () => {
-        this._controller.dispatch([
-          { op: 'move_furniture', furnitureId: sel.object.id, position: [parseFloat(body.querySelector('#fx').value), parseFloat(body.querySelector('#fz').value)] },
-          { op: 'resize_furniture', furnitureId: sel.object.id, dimensions: { width: parseFloat(body.querySelector('#fw').value), depth: parseFloat(body.querySelector('#fd').value), height: parseFloat(body.querySelector('#fh').value) } },
-          { op: 'rotate_furniture', furnitureId: sel.object.id, rotation: parseFloat(body.querySelector('#frot').value) },
-        ]);
-      };
+      body.querySelector('#applyFurnBtn').onclick = () => applyFurnitureInputs(this._controller, sel.object.id, body);
       body.querySelector('#delObjBtn').onclick = () => this._controller.deleteSelected();
     }
   }
@@ -1608,7 +1824,11 @@ class HouseControlPanel extends HTMLElement {
 
     body.querySelector('#suggestBtn').onclick = async () => {
       try {
-        this._suggestions = await this._hass.callWS({ type: 'house_control/bindings/suggest', plan_id: this._activePlanId });
+        const planId = this._activePlanId;
+        if (!await this._flushDraft() || planId !== this._activePlanId) return;
+        const suggestions = await this._hass.callWS({ type: 'house_control/bindings/suggest', plan_id: planId });
+        if (this._activePlanId !== planId || this._tab !== 'bindings') return;
+        this._suggestions = suggestions;
         this._toast(this._tr('已生成中英文匹配建议，请核对后点「确认并保存绑定」', 'Suggestions generated! Review and click Confirm & Save.'));
         this._renderBindingsTab(body);
       } catch (err) {
@@ -1626,9 +1846,14 @@ class HouseControlPanel extends HTMLElement {
         if (el.value) entity_bindings[el.dataset.entityAnchor] = el.value;
       });
       try {
-        await this._hass.callWS({ type: 'house_control/bindings/save', plan_id: this._activePlanId, area_bindings, entity_bindings });
+        const planId = this._activePlanId;
+        if (!await this._flushDraft() || planId !== this._activePlanId) return;
+        const saved = await this._hass.callWS({ type: 'house_control/bindings/save', plan_id: planId, area_bindings, entity_bindings });
+        if (this._activePlanId !== planId) return;
+        this._suggestions = null;
         this._areaBindings = area_bindings;
         this._bindings = entity_bindings;
+        this._hasStaleBindings = saved?.hasStaleBindings === true;
         this._rebuildLightState();
         this._toast(this._tr('绑定已保存！仪表盘卡片将自动同步', 'Bindings saved!'));
       } catch (err) {
@@ -1654,9 +1879,17 @@ class HouseControlPanel extends HTMLElement {
     body.querySelectorAll('[data-restore]').forEach((btn) => {
       btn.onclick = async () => {
         const revId = btn.dataset.restore;
-        await this._hass.callWS({ type: 'house_control/plans/restore', plan_id: this._activePlanId, revision_id: revId });
-        this._toast(this._tr(`已将 ${revId} 恢复为草稿`, `Restored ${revId} to draft`));
-        await this._loadHAPlan(this._activePlanId, { keepCamera: true });
+        const planId = this._activePlanId;
+        this._openConfirmModal({
+          title: this._tr('恢复历史版本', 'Restore revision'),
+          message: this._tr(`用 ${revId} 替换当前草稿？已发布版本不受影响。`, `Replace the draft with ${revId}? The published version stays unchanged.`),
+          confirmLabel: this._tr('恢复为草稿', 'Restore draft'),
+          onConfirm: async () => {
+            if (await this._commitPlanAction(planId, 'restore', { revision_id: revId })) {
+              this._toast(this._tr(`已将 ${revId} 恢复为草稿`, `Restored ${revId} to draft`));
+            }
+          },
+        });
       };
     });
   }
@@ -1728,17 +1961,31 @@ class HouseControlPanel extends HTMLElement {
     fIn.onchange = async () => {
       const f = fIn.files?.[0];
       if (!f) return;
-      try {
-        const { plan } = parsePlanAuto(await f.text());
-        const targetId = this._activePlanId || plan.id || 'imported_home';
-        await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: targetId, plan: { ...plan, id: targetId } });
-        this._toast(this._tr(`已安全导入到草稿 ${targetId}`, `Imported draft ${targetId}`));
-        await this._refreshPlanList(false);
-        await this._loadHAPlan(targetId);
-      } catch (err) {
-        this._toast(err.message || 'Import failed');
-      }
       fIn.value = '';
+      const request = this._importRequest = {};
+      const original = this._controller.plan;
+      const seq = this._loadSeq;
+      try {
+        const { plan, validation } = await readPlanFile(f);
+        if (request !== this._importRequest || seq !== this._loadSeq || original !== this._controller?.plan) return;
+        if (!validation.normalized) throw new Error(validation.errors[0]?.message || 'Invalid plan');
+        const targetId = this._activePlanId || plan.id || 'imported_home';
+        const fields = { plan: { ...plan, id: targetId } };
+        if (this._activePlanId) {
+          this._openConfirmModal({
+            title: this._tr('导入户型', 'Import plan'),
+            message: this._tr(`将文件导入「${targetId}」并替换当前草稿？`, `Import this file and replace the draft for "${targetId}"?`),
+            confirmLabel: this._tr('导入到草稿', 'Import draft'),
+            onConfirm: () => this._commitPlanAction(targetId, 'save_draft', fields),
+          });
+        } else {
+          await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: targetId, expected_revision: 0, ...fields });
+          await this._refreshPlanList(false);
+          await this._loadHAPlan(targetId);
+        }
+      } catch (err) {
+        if (request === this._importRequest) this._toast(err.message || 'Import failed');
+      }
     };
     body.querySelector('#exportJsonBtn').onclick = () => downloadText(`${this._controller.plan.id}.json`, exportPlanJSON(this._controller.plan));
     body.querySelector('#exportYamlBtn').onclick = () => downloadText(`${this._controller.plan.id}.yaml`, exportPlanYAML(this._controller.plan));

@@ -14,7 +14,7 @@ import {
 } from '../src/model/index.js';
 import { validateAgainstJsonSchema } from '../src/model/schema-validator.js';
 import { exportPlanJSON, parsePlanJSON } from '../src/importers/json.js';
-import { exportPlanYAML, parsePlanAuto, parsePlanYAML } from '../src/importers/yaml.js';
+import { exportPlanYAML, parsePlanAuto, parsePlanYAML, readPlanFile } from '../src/importers/yaml.js';
 import { CorrectionController } from '../src/editor/correction.js';
 import { suggestEntityBindings } from '../src/ai/ha-matching.js';
 import { prepare } from '../src/lighting.js';
@@ -236,6 +236,24 @@ test('CorrectionController supports undo, redo, scale calibration, and room/furn
   assert.equal(ctrl.plan.metadata.scaleCalibrated, true);
 });
 
+test('plan imports check file size before reading, including exact and UTF-8 byte limits', async () => {
+  let read = false;
+  await assert.rejects(readPlanFile({
+    size: 2 * 1024 * 1024 + 1,
+    text() { read = true; },
+  }), /exceeds limit/);
+  assert.equal(read, false);
+  const plan = { ...loadExample('apt_50m2'), name: '示例户型' };
+  const json = JSON.stringify(plan);
+  for (const text of [json, exportPlanYAML(plan), json.replace('"schemaVersion":', 'schemaVersion: ')]) {
+    const blob = new Blob([text]);
+    const result = await readPlanFile(blob, { maxBytes: blob.size });
+    assert.equal(result.format, text === json ? 'json' : 'yaml');
+    assert.equal(result.plan.name, plan.name);
+    assert.throws(() => parsePlanAuto(text, { maxBytes: text.length }), /exceeds limit/);
+  }
+});
+
 test('JSON and YAML round-trip safely and strip prototype pollution & embedded device links', () => {
   const plan = loadExample('apt_100m2');
   const yamlText = exportPlanYAML(plan);
@@ -244,6 +262,7 @@ test('JSON and YAML round-trip safely and strip prototype pollution & embedded d
   assert.deepEqual(fromYaml.plan.floors[0].rooms.length, plan.floors[0].rooms.length);
 
   const jsonText = exportPlanJSON(fromYaml.plan);
+  assert.throws(() => parsePlanAuto(jsonText, { maxBytes: 12 }), /exceeds limit/);
   const fromAuto = parsePlanAuto(jsonText);
   assert.equal(fromAuto.format, 'json');
   assert.equal(fromAuto.validation.valid, true);

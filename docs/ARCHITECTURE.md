@@ -76,6 +76,12 @@ On `async_setup_entry`, the integration serves `custom_components/house_control/
 - **`<ha-house-control>` & `<ha-house-control-editor>`** (`ha-house-control.js` via `frontend.add_extra_js_url`) — 3D Dashboard card with zero-YAML visual config editor and live `house_control_plan_updated` refresh.
 - **`<house-control-panel>`** (`ha-house-control-panel.js` via `panel_custom.async_register_panel`, `require_admin=True`, `/house-control`) — Native Home Assistant sidebar 3D Studio with real-time WebSocket sync, draft/publish review, lightweight furniture & room correction, revision rollback, local-only image underlay, one-click HA Area/Entity binding, and one-click AI prompt copy.
 
+### Frontend distribution and controls
+
+Run `npm ci` and `npm run build` to regenerate the frontend. HA loads two ES module entry points. Their relative imports share a content-hashed module for Three.js, the renderer and lighting controls. Distribute the complete `frontend/` folder. The two files in `dist/` remain self-contained for standalone installations.
+
+Studio and v1 dashboard cards adapt their visible lights to `src/switchboard.js` and `src/console.js`. Selecting a projected light changes the active control only. A power action or a committed dial change delegates to the existing HA adapter. Binding changes cancel in-progress adjustments. A saved plan without bindings shows no simulated switches.
+
 ### Official LLM API (`ai_tools.py` — 18 Tools)
 Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select **House Control 3D Floor Plan**, external MCP clients automatically enumerate and call:
 - **Discovery & Guides**: `house_control__get_guide`, `house_control__list_plans`, `house_control__get_plan`, `house_control__get_plan_summary`
@@ -83,6 +89,14 @@ Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.ll
 - **Visual SVG Feedback (`preview.py`, zero-dependency Python)**: `house_control__get_top_view`, `house_control__get_isometric_view`
 - **Draft & Version Control**: `house_control__undo_draft` *(admin)*, `house_control__discard_draft` *(admin)*, `house_control__publish_plan` *(admin, requires `confirm: true`)*, `house_control__list_revisions`, `house_control__restore_revision` *(admin)*
 - **Home Assistant Bindings**: `house_control__suggest_bindings`, `house_control__get_bindings`
+
+### Saving and restoring drafts
+
+Read the active plan and retain its `metadata.revision` separately from local changes. When replacing an existing plan with a full draft, pass that number as `expected_revision` in HA WebSocket and HA MCP, or `expectedRevision` in standalone MCP. The same rule applies to standalone imports. An omitted version or zero allows creation only. On `REVISION_CONFLICT`, reload and reconcile local edits before retrying.
+
+Clients can also pass the reviewed revision to guard undo, discard, repair, restore, and publish. Restoring a snapshot creates a new draft revision. Publishing requires a separate request with `confirm: true`. A revision ID such as `rev_0031` selects a snapshot and is distinct from the numeric revision used for conflict detection.
+
+HA retains the latest 30 snapshots per plan. Older stores with repeated IDs get distinct identifiers on load, persisted at the next write. Use a single standalone server process per data directory. It stages files and rolls back synchronous write failures, but does not provide crash recovery across multiple files.
 
 ### Authenticated WebSocket API & Live Event Bus (`websocket.py`, `storage.py`)
 Every mutation in `HouseControlStore` fires `house_control_plan_updated` (`{ plan_id, action, timestamp }`) on `hass.bus` so both `<house-control-panel>` and `<ha-house-control>` cards auto-refresh in real time.

@@ -29,7 +29,7 @@ export class CorrectionController {
   get canUndo() { return this.undoStack.length > 0; }
   get canRedo() { return this.redoStack.length > 0; }
 
-  setPlan(nextPlan, { resetHistory = true } = {}) {
+  setPlan(nextPlan, { resetHistory = true, keepCamera = false } = {}) {
     this.plan = structuredClone(nextPlan);
     if (resetHistory) {
       this.undoStack = [];
@@ -37,7 +37,7 @@ export class CorrectionController {
     }
     this.selected = null;
     this.validation = validateFloorPlan(this.plan);
-    this._emit('load');
+    this._emit('load', keepCamera);
   }
 
   select(target) {
@@ -84,10 +84,7 @@ export class CorrectionController {
 
   deleteSelected() {
     if (!this.selected) return { ok: false, error: { code: 'NO_SELECTION', message: 'Nothing selected.' } };
-    const id = this.selected.id;
-    const res = this.dispatch({ op: 'remove_object', objectId: id });
-    if (res.ok) this.selected = null;
-    return res;
+    return this.dispatch({ op: 'remove_object', objectId: this.selected.id });
   }
 
   calibrateScale({ wallId, realLengthMeters, factor }) {
@@ -140,9 +137,11 @@ export class CorrectionController {
     return null;
   }
 
-  _emit(reason) {
+  _emit(reason, keepCamera = false) {
+    if (this.selected && !this.findSelectedObject()) this.selected = null;
     this.onChange({
       reason,
+      keepCamera,
       plan: this.plan,
       selected: this.selected,
       validation: this.validation,
@@ -150,4 +149,28 @@ export class CorrectionController {
       canRedo: this.canRedo,
     });
   }
+}
+
+// Both editors accept arbitrary metric values, including non-grid measurements.
+// Reject blank/invalid fields instead of serializing NaN to null in the draft.
+export function applyFurnitureInputs(controller, id, root) {
+  const values = {};
+  for (const key of ['fx', 'fz', 'fw', 'fd', 'fh', 'frot']) {
+    const input = root.querySelector('#' + key);
+    const n = input.valueAsNumber;
+    if (!Number.isFinite(n) || (['fw', 'fd', 'fh'].includes(key) && n <= 0)) {
+      input.focus();
+      input.setCustomValidity('请输入有效数值，尺寸须大于 0 / Enter a number and use positive dimensions.');
+      input.reportValidity();
+      input.setCustomValidity('');
+      return;
+    }
+    values[key] = n;
+  }
+  const { fx, fz, fw, fd, fh, frot } = values;
+  return controller.dispatch([
+    { op: 'move_furniture', furnitureId: id, position: [fx, fz] },
+    { op: 'resize_furniture', furnitureId: id, dimensions: { width: fw, depth: fd, height: fh } },
+    { op: 'rotate_furniture', furnitureId: id, rotation: frot },
+  ]);
 }

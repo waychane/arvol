@@ -38,7 +38,7 @@ export function parsePlanJSON(text, options = {}) {
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    throw new Error(`Invalid JSON syntax: ${err.message}`);
+    throw new SyntaxError(`Invalid JSON syntax: ${err.message}`, { cause: err });
   }
   const clean = sanitizePlanData(raw);
   const plan = options.migrateLegacy !== false ? ensureV1FloorPlan(clean) : clean;
