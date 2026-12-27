@@ -650,6 +650,13 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     if (running) wake(2);
     else cancelGesture();
   };
+  const onVisibilityResume = () => {
+    const wasRunning = running;
+    onVisibilityChange();
+    // Hidden WebViews may coalesce or omit ResizeObserver notifications.
+    // Re-read CSS dimensions and pixel ratio before the first visible frame.
+    if (!wasRunning && running) resize();
+  };
   const onContextLost = (ev) => {
     ev.preventDefault();
     contextLost = true;
@@ -678,7 +685,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', onContextMenu);
   if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('visibilitychange', onVisibilityResume);
   }
 
   let resizeObs = null;
@@ -690,7 +697,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   if (typeof IntersectionObserver !== 'undefined') {
     interObs = new IntersectionObserver(([e]) => {
       intersecting = e.isIntersecting;
-      onVisibilityChange();
+      onVisibilityResume();
     });
     interObs.observe(canvas);
   }
@@ -851,7 +858,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
       if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('visibilitychange', onVisibilityResume);
       }
       disposeContentResources();
       renderer.dispose();

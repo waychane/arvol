@@ -85,7 +85,16 @@ Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版
 <summary>高级 / 开发者选项：离线本地预览、手动 YAML 配置与独立 Node MCP Server</summary>
 
 ### 手动 YAML 卡片配置
-下面的示例使用已保存的户型。卡片也支持零配置演示模式及旧版内联 `plan:` 格式。
+从可视化选择器添加卡片时，默认显示 72㎡ 的虚构户型[「南窗」](examples/plans/southlight.json)。七个灯位都在本地模拟，调光不会向 HA 发送控制指令。工作台没有已保存户型时也会显示这套示例。用它新建草稿会复制户型和灯位，演示亮度不会写入草稿。
+
+```yaml
+type: custom:ha-house-control
+sample: southlight
+```
+
+未指定户型或示例的旧卡片保留经典布局和原有六个灯位 ID。内联 `plan:` 配置继续有效。指定 `plan_id` 后优先加载已保存的户型，读取失败时也不会切换到示例。在可视化编辑器中切换户型后，如需预览新户型的草稿，请重新勾选「优先显示未发布草稿」。
+
+显示已保存的户型时，可参考以下配置。
 
 ```yaml
 type: custom:ha-house-control
@@ -106,7 +115,11 @@ npm run test:all
 python3 -m http.server 8080
 ```
 
-打开 `http://localhost:8080/studio.html`（离线 3D 工作台，内置 50㎡ / 100㎡ / 160㎡ 三套基准户型）或 `http://localhost:8080/preview.html`（原版灯光演示）。
+打开 `http://localhost:8080/studio.html` 进入离线工作台，内置「南窗」和 50㎡、100㎡、160㎡ 共四套户型。打开 `http://localhost:8080/preview.html` 体验「南窗」卡片，或访问 `http://localhost:8080/preview.html?classic=1` 查看经典卡片。
+
+如需在 HA 之外使用户型引擎，可运行 `npm run build:core` 和 `npm run test:core`。只处理户型数据时使用 `build/core/index.js`，需要 3D 画面和控制界面时使用 `build/core/web.js`。两者均可单独加载，详见[引擎接口](docs/ARCHITECTURE.md#engine-entry-points)。
+
+[灯光接口示例](docs/ARCHITECTURE.md#light-adapters)演示了如何用一盏本地模拟灯验证跨房间同步、调光和离线处理，无需连接真实设备。
 
 ### 独立 Node MCP Server（无 HA 环境开发调试用）
 仓库同时保留了面向无 HA 环境的独立 stdio / 本机 HTTP MCP Server（`mcp/server.js`，含 42 个工具与 4 个资源）：
@@ -128,6 +141,7 @@ HOUSE_CONTROL_MCP_TOKEN="replace-with-strong-secret" node mcp/server.js --http -
 - [`src/model/schema/floorplan.schema.json`](src/model/schema/floorplan.schema.json) — JSON Schema Draft 2020-12
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — 系统架构、HA LLM/MCP API 与 WebSocket 接口文档
 - [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) — 自动化测试报告、三套基准户型截图与 P2 规划
+- [`southlight.json`](examples/plans/southlight.json) — 默认示例「南窗」72㎡（JSON）
 - [`examples/plans/`](examples/plans/) — 50㎡ / 100㎡ / 160㎡ 虚构基准户型（JSON、YAML、二维示意图）
 - [`NOTICE.md`](NOTICE.md) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — 开源许可与第三方署名清单
 

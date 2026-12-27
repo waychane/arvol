@@ -8,6 +8,9 @@ This document is designed for AI agents (Claude, Gemini, Codex, Cursor, Home Ass
 
 | Module | Location | Responsibility |
 | --- | --- | --- |
+| Engine entry points | `src/core/index.js`, `src/core/web.js` | Host-independent model and optional browser renderer. See [the engine guide](docs/ARCHITECTURE.md#engine-entry-points) |
+| Device interface | `src/core/devices.js`, `src/adapters/local-lights.js` | [Light adapter contract](docs/ARCHITECTURE.md#light-adapters), confirmed state updates and a local test device |
+| HA lighting adapter | `src/adapters/home-assistant.js` | Validate explicit device mappings and translate lamp state and commands |
 | Schema & Constants | `src/model/schema/floorplan.schema.json`, `src/model/constants.js` | JSON Schema Draft 2020-12, security limits, furniture catalog (34 types), materials, themes |
 | Geometry & Normalization | `src/model/geometry.js`, `src/model/normalization.js` | Polygon math, arbitrary-angle shared wall derivation, opening-to-wall binding |
 | Validation & Auto-Repair | `src/model/validation.js`, `src/model/repair.js`, `src/model/schema-validator.js` | Structural, geometric, duplicate-ID, overlap, opening, and furniture bounds checks + deterministic repair |

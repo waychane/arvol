@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-House Control's AI-driven 3D Floor Plan Modeling System is structured into decoupled layers so data modeling, Three.js rendering, Home Assistant integration, MCP tools, and UI can be tested and maintained independently while preserving 100% backward compatibility with the existing `<ha-house-control>` Lovelace card.
+House Control separates floor plan data and rendering from device access. The Lovelace card supports both schema 1.0 and the classic format. The HA panel and offline Studio use the newer renderer.
 
 ```
 ┌───────────────────────────┐      ┌──────────────────────────────────┐
@@ -20,7 +20,7 @@ House Control's AI-driven 3D Floor Plan Modeling System is structured into decou
               │                    │  - matching.py (HA Registries)   │
               ▼                    └────────────────┬─────────────────┘
 ┌───────────────────────────────────────────────────┼─────────────────┐
-│ Shared Core Engine (src/)                         │ WebSocket / YAML│
+│ Source modules (src/)                             │ WebSocket / YAML│
 │  ├─ model/      Schema 1.0, geometry, shared-wall │                 │
 │  │              derivation, validation, repair,   │                 │
 │  │              transactional ops, migration      ▼                 │
@@ -32,6 +32,81 @@ House Control's AI-driven 3D Floor Plan Modeling System is structured into decou
 │  └─ ai/         Bilingual HA matcher & guides   │   control-studio  │
 └─────────────────────────────────────────────────┴───────────────────┘
 ```
+
+### Engine entry points
+
+Run `npm run build:core` after installing the locked dependencies. The two generated ES modules are local build outputs. Load one per application and retain its license header.
+
+| Module | Contents | Host responsibilities |
+| --- | --- | --- |
+| `build/core/index.js` | Schema 1.0 geometry, operations, legacy data migration, JSON import and export, validation, repair and light state | Supply the plan and a separate device map. No DOM or runtime npm dependencies |
+| `build/core/web.js` | All data APIs plus Three.js, `createFloorPlanScene` and `createSwitchboard` | Provide a sized canvas with WebGL 2, UI callbacks and device state. Dispose mounted views on teardown |
+
+For example, serve the repository root and give the page a sized `<canvas>`. This module displays a public sample without registering HA elements or connecting to a device.
+
+```js
+import { parsePlanJSON, prepareModel, createFloorPlanScene } from './build/core/web.js';
+
+const response = await fetch('./examples/plans/southlight.json');
+if (!response.ok) throw new Error('Could not load the sample');
+const { plan } = parsePlanJSON(await response.text());
+const model = prepareModel(plan);
+const scene = createFloorPlanScene(document.querySelector('canvas'), model.v1);
+window.addEventListener('pagehide', () => scene.dispose(), { once: true });
+```
+
+- `prepareModel(plan)` validates a sanitized copy and exposes normalized geometry in `model.v1`. The data entry includes the geometry validator. Node's Ajv schema loader and the YAML importer stay separate.
+- `makeStore({ model })` starts with unavailable lights. Update it from confirmed host state with `store.update(anchorId, patch)`. Subscribe with `store.on` and use the returned unsubscribe function on teardown. Brightness in the store ranges from 0 to 1. A demo store explicitly enables local simulation with `demo: true`.
+- `visibleLamps({ model, links }, floorId, roomId)` filters before deduplicating. The host supplies a Map from anchor IDs to stable device keys. The HA adapter validates entity domains, converts device state, gates writes and enforces published versus draft retrieval. An embedded link never grants control.
+- `src/legacy/` contains the original Studio preset, parser and rendering adapters. Only the compatibility card routes to them through `src/lighting.js` and `src/legacy/scene.js`. The HA panel and the shared HA chunk have no classic code. The HA frontend may still load the card resource globally.
+- `npm run test:core` exercises the engines and model tests independently. `npm test` also checks both Studios and the HA split bundles. No Apple device adapter is included.
+
+### Sample selection and compatibility
+
+The card loads a saved `plan_id` first. Failure leaves an error visible. Without a saved ID, an inline `plan` wins over `sample`. The visual picker sets `sample: southlight` explicitly. Omitting all three selects the classic demo and preserves existing six-light configurations.
+
+Each Studio uses a fresh copy from `src/editor/samples.js`. The Southlight template contains geometry, furniture and device anchors. `src/southlight.js` supplies localized labels and in-memory brightness values separately. Only the explicit sample preview uses these values. Selecting a saved plan with the same ID cannot enable simulation. Both engine builds remain free of bundled plans.
+
+When importing a classic plan into schema 1.0, the original renderer's interior cutaway can be lower than a door. Migration raises the cut only as far as required by openings on shared walls, up to the floor height. Opening dimensions stay intact. A door taller than the floor still fails validation. Legacy dimensions default to estimated unless the source explicitly records calibration without an estimate flag. This conversion does not rewrite a classic card.
+
+### Light adapters
+
+Studio pauses commands for the active saved plan when its connection changes or a binding update arrives. A new read must confirm the mapping before controls become available. If a second binding update arrives during that read, Studio checks again. A failed check leaves controls locked and offers a retry. A matching revision number permits a bindings-only refresh only when the source also matches (draft or published).
+
+Use `createLightController({ model, links }, adapter, onChange)` from either engine entry. One controller owns one set of bindings. The host supplies a `Map` from anchor ID to an opaque, nonempty string identifying the physical device. Keep the map outside the plan. Multiple anchors may share the same device key.
+
+| Adapter method | Contract |
+| --- | --- |
+| `read(key)` | Return a synchronous snapshot from the host cache. The snapshot has boolean `available`, `on` and `dimmable` fields, fractional `brightness` from 0 to 1 and optional `temp` (kelvin) and `color` (hex RGB). Return `undefined` when unavailable. |
+| `write(key, action)` | Accept explicit `{ on }` or `{ on: true, brightness }` with fractional brightness. Recheck availability and capabilities in the host. Return `false` for a rejected action or throw on transport failure. May return a Promise. |
+| `subscribe(notify)` | Optional. After updating the cache, call `notify(key)` for one device or `notify()` for all. Return a synchronous unsubscribe function. Hosts without subscriptions call `controller.sync()` after state updates. |
+
+`controller.send(id)` toggles the last confirmed power state. `controller.send(id, percent)` accepts integers 1–100 for dimmable lights. Identical device keys share an in-flight lock within a controller. Only host snapshots update real light states. The write result indicates dispatch, and the host can report the final state later. `controller.controls(floorId, roomId)` filters before deduplicating. Use `controller.store.on(({ id }) => …)` to update every 3D anchor, including aliases.
+
+This example runs after `npm run build:core` from the repository root with Node's ESM support. It uses the public 100 m² sample and the in-memory adapter. The adapter stays out of the generated bundles.
+
+```js
+import { readFileSync } from 'node:fs';
+import { createLightController, prepareModel } from './build/core/index.js';
+import { createLocalLights } from './src/adapters/local-lights.js';
+
+const plan = JSON.parse(readFileSync('examples/plans/apt_100m2.json', 'utf8'));
+const model = prepareModel(plan);
+const links = new Map([['living.ceiling', 'one'], ['master.ceiling', 'one']]);
+const adapter = createLocalLights([['one', { available: true, on: false, dimmable: true }]]);
+const controller = createLightController({ model, links }, adapter);
+await controller.send('living.ceiling', 40);
+console.log(controller.controls()[0].percent); // 40
+console.log(controller.store.state.lights['master.ceiling'].brightness); // 0.4
+adapter.setOnline(false);
+console.log(await controller.send('master.ceiling')); // false
+controller.dispose();
+```
+
+- HA uses `createHomeAssistantLights(() => hass)` with the current host object and calls `sync()` from the HA state setter. A future native host can maintain a cache and notify the controller on changes. No native host is bundled.
+- Recreate the controller after rebinding. Cancel an active dial gesture with `board.resetBindings()`, unsubscribe the scene listener and call `controller.dispose()` before replacing the view. Previously dispatched commands may still complete at the device.
+- For an unbound preview only, use `createLightController({ model, demo: true })`. This mode ignores any adapter and simulates each anchor locally. Saved plans with no bindings expose no controls.
+- `test/adapters.test.js` compares HA and local state on the same plan. `test/devices.test.js` covers push updates, errors, shared devices, preview isolation and teardown.
 
 ---
 
@@ -80,7 +155,7 @@ On `async_setup_entry`, the integration serves `custom_components/house_control/
 
 Run `npm ci` and `npm run build` to regenerate the frontend. HA loads two ES module entry points. Their relative imports share a content-hashed module for Three.js, the renderer and lighting controls. Distribute the complete `frontend/` folder. The two files in `dist/` remain self-contained for standalone installations.
 
-Studio and v1 dashboard cards adapt their visible lights to `src/switchboard.js` and `src/console.js`. Selecting a projected light changes the active control only. A power action or a committed dial change delegates to the existing HA adapter. Binding changes cancel in-progress adjustments. A saved plan without bindings shows no simulated switches.
+Studio and v1 dashboard cards adapt their visible lights to `src/switchboard.js` and `src/console.js`. Selecting a projected light changes the active control only. The shared light controller routes power and brightness actions through the HA adapter. Binding changes cancel in-progress adjustments. A saved plan without bindings shows no simulated switches.
 
 ### Official LLM API (`ai_tools.py` — 18 Tools)
 Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select **House Control 3D Floor Plan**, external MCP clients automatically enumerate and call:

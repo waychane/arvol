@@ -86,6 +86,13 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
 #hc-switchboard .hc-control .hc-dimmer[data-numeric=false] .hc-needle{display:none}
 #hc-switchboard .hc-control :focus-visible{outline:2px solid var(--signal);outline-offset:-2px}
 
+/* Fit more rows without shrinking the switches below a 44px tap target.
+   Keep the dial stable when a room filter changes the number of lights. */
+@container hc (min-width:688px) and (min-height:590px) {
+ #hc-switchboard .hc-control .hc-dimmer{max-width:min(100%,clamp(35cqh,100cqh - 440px,40cqh))}
+ #hc-switchboard .hc-control .hc-list{display:flex;flex-direction:column}
+ #hc-switchboard .hc-control .hc-list .hc-row{min-height:44px}
+}
 @container hc (max-width:687px) and ((min-height:421px) or (max-width:559px)) {
  #hc-switchboard .hc-control{flex-direction:row;align-items:center;justify-content:space-between;gap:3.1cqw;--inset:clamp(12px,4.6cqw,24px);padding:14px calc(var(--side) + var(--inset)) calc(14px + var(--safe-bottom,0px)) calc(var(--left) + var(--inset));box-shadow:0 -1px #2127270a}
  #hc-switchboard .hc-control .hc-device{width:45%;padding:0;align-self:center;display:flex;flex-direction:column;align-items:center;min-width:0}

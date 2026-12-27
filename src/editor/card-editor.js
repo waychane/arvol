@@ -5,6 +5,10 @@
  * light/dark HA themes without external UI library dependencies.
  */
 
+import { SAMPLE_ID } from '../southlight.js';
+
+const SAMPLE_OPTION = 'sample:' + SAMPLE_ID;
+
 const EDITOR_CSS = `
 :host {
   display: block;
@@ -185,7 +189,7 @@ export class HouseControlCardEditor extends HTMLElement {
 
   _emit(patch) {
     const next = { ...this._config, ...patch };
-    for (const key of ['plan_id', 'title', 'theme', 'language']) {
+    for (const key of ['plan_id', 'sample', 'title', 'theme', 'language']) {
       if (!next[key]) delete next[key];
     }
     if (next.view_mode === 'isometric') delete next.view_mode;
@@ -282,7 +286,14 @@ export class HouseControlCardEditor extends HTMLElement {
     lowqEl.checked = Boolean(cfg.low_quality);
     draftEl.checked = cfg.show_draft === true;
 
-    planSel.onchange = () => this._emit({ plan_id: planSel.value });
+    planSel.onchange = () => {
+      const preview = planSel.value === SAMPLE_OPTION;
+      this._emit({
+        plan_id: preview ? undefined : planSel.value,
+        sample: preview ? SAMPLE_ID : undefined,
+        show_draft: false,
+      });
+    };
     titleEl.onchange = () => this._emit({ title: titleEl.value.trim() });
     themeEl.onchange = () => this._emit({ theme: themeEl.value });
     viewEl.onchange = () => this._emit({ view_mode: viewEl.value });
@@ -301,8 +312,15 @@ export class HouseControlCardEditor extends HTMLElement {
     root.querySelector('#hc-refresh').disabled = this._loadingPlans || !this._online;
     const planSel = root.querySelector('#hc-plan');
     planSel.replaceChildren();
+    // Never discard an inline plan or repurpose existing Studio bindings.
+    const preview = !selectedPlanId && !this._config.plan && this._config.sample === SAMPLE_ID;
+    const hasBindings = Object.keys(this._config.bindings || {}).length > 0;
+    if (preview || (!this._config.plan && !hasBindings)) {
+      planSel.add(new Option(this._tr('示例 · 南窗 72㎡', 'Sample · Southlight 72 m²'), SAMPLE_OPTION));
+    }
     const fallback = this._config.plan ? this._tr('YAML 内联户型', 'Inline YAML plan')
-      : this._tr('内置演示公寓（零配置）', 'Built-in Studio Demo');
+      : hasBindings ? this._tr('经典公寓（已有绑定）', 'Classic Studio (linked)')
+      : this._tr('经典公寓 · 六灯位', 'Classic Studio · Six lights');
     planSel.add(new Option(fallback, ''));
     for (const p of plans) {
       const badge = p.hasPublished
@@ -314,13 +332,18 @@ export class HouseControlCardEditor extends HTMLElement {
       const suffix = this._loadingPlans || this._planError || !this._plans ? '' : this._tr('（未找到）', ' (not found)');
       planSel.add(new Option(selectedPlanId + suffix, selectedPlanId));
     }
-    planSel.value = selectedPlanId;
+    planSel.value = preview ? SAMPLE_OPTION : selectedPlanId;
+    const draft = root.querySelector('#hc-draft');
+    draft.disabled = !selectedPlanId;
+    draft.checked = this._config.show_draft === true;
 
     const planHint = root.querySelector('#hc-plan-hint');
     if (this._loadingPlans || (!this._plans && !this._planError)) {
       planHint.textContent = this._tr('正在加载已保存的户型…', 'Loading saved plans…');
     } else if (this._planError) {
       planHint.textContent = this._tr('无法刷新户型列表，请检查连接和 House Control 集成后重试。', 'Could not refresh plans. Check the connection and House Control integration, then retry.');
+    } else if (preview) {
+      planHint.textContent = this._tr('示例灯光仅在本地模拟。选择已保存的户型即可控制绑定的设备。', 'Sample lights are simulated locally. Select a saved plan to control linked devices.');
     } else if (selected?.hasDraft && !selected.hasPublished && this._config.show_draft !== true) {
       planHint.textContent = this._tr('该户型仅有草稿。请先发布，或勾选下方的草稿预览。', 'This plan has only a draft. Publish it or enable draft preview below.');
     } else if (!plans.length) {

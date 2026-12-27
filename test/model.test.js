@@ -15,9 +15,6 @@ import {
 import { validateAgainstJsonSchema } from '../src/model/schema-validator.js';
 import { exportPlanJSON, parsePlanJSON } from '../src/importers/json.js';
 import { exportPlanYAML, parsePlanAuto, parsePlanYAML, readPlanFile } from '../src/importers/yaml.js';
-import { CorrectionController } from '../src/editor/correction.js';
-import { suggestEntityBindings } from '../src/ai/ha-matching.js';
-import { prepare } from '../src/lighting.js';
 
 function loadExample(name) {
   return JSON.parse(readFileSync(new URL(`../examples/plans/${name}.json`, import.meta.url), 'utf8'));
@@ -217,25 +214,6 @@ test('transactional rollback, dryRun, and expectedRevision concurrency checks wo
   assert.equal(summarizePlan(patched.plan).theme, 'architectural');
 });
 
-test('CorrectionController supports undo, redo, scale calibration, and room/furniture edits', () => {
-  const ctrl = new CorrectionController(loadExample('apt_50m2'));
-  assert.equal(ctrl.canUndo, false);
-  ctrl.renameRoom('living_room', '起居厅');
-  assert.equal(ctrl.plan.floors[0].rooms.find((r) => r.id === 'living_room').name, '起居厅');
-  assert.equal(ctrl.canUndo, true);
-  ctrl.undo();
-  assert.equal(ctrl.plan.floors[0].rooms.find((r) => r.id === 'living_room').name, '客厅');
-  assert.equal(ctrl.canRedo, true);
-  ctrl.redo();
-  assert.equal(ctrl.plan.floors[0].rooms.find((r) => r.id === 'living_room').name, '起居厅');
-
-  const widthBefore = normalizeFloorPlan(ctrl.plan).bounds.width;
-  ctrl.calibrateScale({ factor: 1.1 });
-  const widthAfter = normalizeFloorPlan(ctrl.plan).bounds.width;
-  assert.ok(Math.abs(widthAfter - widthBefore * 1.1) < 0.02);
-  assert.equal(ctrl.plan.metadata.scaleCalibrated, true);
-});
-
 test('plan imports check file size before reading, including exact and UTF-8 byte limits', async () => {
   let read = false;
   await assert.rejects(readPlanFile({
@@ -281,7 +259,7 @@ test('JSON and YAML round-trip safely and strip prototype pollution & embedded d
   assert.throws(() => parsePlanJSON('x'.repeat(200), { maxBytes: 100 }));
 });
 
-test('legacy migration and card lighting prepare() preserve compatibility with v1.0 plans', () => {
+test('legacy migration preserves light anchors but drops their embedded links', () => {
   const legacy = {
     name: 'Legacy Studio',
     rooms: [{ id: 'main', name: 'Studio', rect: [0, 0, 5, 4], floor: 'oak' }],
@@ -294,43 +272,5 @@ test('legacy migration and card lighting prepare() preserve compatibility with v
   assert.equal(validateFloorPlan(v1).valid, true);
   // Ensure embedded link was stripped
   assert.equal(v1.floors[0].deviceAnchors[0].link, undefined);
-
-  // prepare() works directly on schemaVersion 1.0 plans and validates bindings strictly
-  const prepDemo = prepare({ plan: v1 });
-  assert.equal(prepDemo.isV1, true);
-  assert.equal(prepDemo.demo, true);
-  assert.equal(prepDemo.model.lights.length, 1);
-
-  const prepBound = prepare({ plan: v1, bindings: { 'main.ceiling': 'light.studio_main' } });
-  assert.equal(prepBound.demo, false);
-  assert.throws(() => prepare({ plan: v1, bindings: { 'main.ceiling': 'lock.front_door' } }));
-});
-
-test('bilingual CN/EN Home Assistant area and entity matcher suggests accurate bindings without auto-activating', () => {
-  const plan = loadExample('apt_100m2');
-  const haContext = {
-    floors: [{ floor_id: 'gf', name: 'Ground Floor', level: 0 }],
-    areas: [
-      { area_id: 'master_br', name: 'Master Bedroom', aliases: ['主人房'] },
-      { area_id: 'living', name: 'Living Room' },
-      { area_id: 'kitchen_area', name: '厨房' },
-    ],
-    entities: [
-      { entity_id: 'light.master_ceiling', domain: 'light', name: '主卧吸顶灯', area_id: 'master_br' },
-      { entity_id: 'climate.master_ac', domain: 'climate', name: '主卧空调', area_id: 'master_br' },
-      { entity_id: 'light.living_pendant', domain: 'light', name: '客厅主灯', area_id: 'living' },
-    ],
-  };
-  const out = suggestEntityBindings(plan, haContext);
-  const masterMatch = out.roomMatches.find((r) => r.roomId === 'master_bedroom');
-  assert.equal(masterMatch.suggestedHaAreaId, 'master_br');
-  assert.ok(masterMatch.confidence >= 0.8);
-
-  const masterLight = out.entitySuggestions.find((e) => e.entityId === 'light.master_ceiling');
-  assert.equal(masterLight.anchorId, 'master.ceiling');
-  assert.equal(masterLight.requiresConfirmation, true);
-
-  const masterAc = out.entitySuggestions.find((e) => e.entityId === 'climate.master_ac');
-  assert.equal(masterAc.status, 'suggested_default_position');
-  assert.ok(Array.isArray(masterAc.suggestedPosition));
+  assert.equal(v1.floors[0].deviceAnchors[0].id, 'main.ceiling');
 });

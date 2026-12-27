@@ -32,6 +32,14 @@ test('HA bundles share a content-addressed module, standalone builds remain self
   }
 });
 
+test('bundles containing the Three.js triangulator carry the complete Earcut notice', () => {
+  const isc = read('docs/EARCUT-LICENSE.txt').trim();
+  assert.ok(isc.includes('Copyright (c) 2024, Mapbox'));
+  const files = ['dist/ha-house-control.js', 'dist/ha-house-control-studio.js',
+    ...readdirSync(new URL('../' + frontend, import.meta.url)).filter(f => f.startsWith('shared-')).map(f => frontend + f)];
+  for (const file of files) assert.ok(read(file).includes(isc), file);
+});
+
 test('reloading versioned modules registers each HA element and card once', async t => {
   const elements = new Map();
   globalThis.window = {};

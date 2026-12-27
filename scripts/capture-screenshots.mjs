@@ -196,7 +196,7 @@ async function main() {
     // 3. Classic preview.html regression check
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await setViewport(cdp, 1200, 760, false);
-    await cdp.send('Page.navigate', { url: `${baseUrl}/preview.html` });
+    await cdp.send('Page.navigate', { url: `${baseUrl}/preview.html?classic=1` });
     await snap(cdp, join(OUT_DIR, 'classic_preview.png'), 1600);
 
     console.log('Console errors:', cdp.consoleErrors.length ? cdp.consoleErrors : 'NONE');

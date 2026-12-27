@@ -5,48 +5,16 @@
  */
 
 import { FLOOR_MATERIALS, THEMES } from '../model/constants.js';
-import { exportPlanJSON, parsePlanJSON } from '../importers/json.js';
+import { exportPlanJSON } from '../importers/json.js';
 import { exportPlanYAML, readPlanFile } from '../importers/yaml.js';
 import { createFloorPlanScene } from '../renderer/scene.js';
 import { CorrectionController, applyFurnitureInputs } from './correction.js';
-
-const SAMPLES = [
-  { id: 'apt_50m2', label: '50㎡ 一室一厅 · 1BR', url: './examples/plans/apt_50m2.json' },
-  { id: 'apt_100m2', label: '100㎡ 三室两厅 · 3BR', url: './examples/plans/apt_100m2.json' },
-  { id: 'apt_160m2', label: '160㎡ 不规则大户型 · Irregular', url: './examples/plans/apt_160m2.json' },
-];
-
-const FALLBACK_PLAN = {
-  schemaVersion: '1.0',
-  id: 'default_studio',
-  name: 'Minimalist Studio',
-  units: 'm',
-  theme: 'natural',
-  floors: [{
-    id: 'floor_1',
-    name: '一层',
-    height: 2.8,
-    rooms: [
-      { id: 'living', name: '客厅', type: 'living_room', polygon: [[0, 0], [5.2, 0], [5.2, 4.2], [0, 4.2]], floorMaterial: 'light_oak' },
-      { id: 'bedroom', name: '主卧', type: 'master_bedroom', polygon: [[5.2, 0], [8.8, 0], [8.8, 4.2], [5.2, 4.2]], floorMaterial: 'light_oak' },
-    ],
-    walls: [],
-    openings: [
-      { id: 'door_1', kind: 'door', subtype: 'single', from: [5.2, 1.5], to: [5.2, 2.4], height: 2.1 },
-      { id: 'win_1', kind: 'window', subtype: 'floor_to_ceiling', from: [1.0, 0], to: [4.2, 0], sillHeight: 0.15, height: 2.35 },
-    ],
-    furniture: [
-      { id: 'sofa_1', type: 'sofa', roomId: 'living', position: [2.6, 3.3], rotation: 180 },
-      { id: 'table_1', type: 'coffee_table', roomId: 'living', position: [2.6, 2.2], rotation: 0 },
-      { id: 'bed_1', type: 'double_bed', roomId: 'bedroom', position: [7.0, 1.4], rotation: 0 },
-    ],
-    deviceAnchors: [],
-  }],
-};
+import { samplePlan, samples } from './samples.js';
+import { SAMPLE_ID } from '../southlight.js';
 
 export async function bootStudio() {
   const qs = new URLSearchParams(location.search);
-  const initialSample = qs.get('plan') || 'apt_100m2';
+  const initialSample = qs.get('plan') || SAMPLE_ID;
   const initialTheme = THEMES.includes(qs.get('theme')) ? qs.get('theme') : 'natural';
   const initialView = qs.get('view') === 'top' ? 'top' : 'isometric';
   const initialLowQuality = qs.get('lowQuality') === '1';
@@ -67,25 +35,10 @@ export async function bootStudio() {
   const lowQBtn = document.getElementById('lowQBtn');
   const fallbackEl = document.getElementById('webglFallback');
 
-  for (const s of SAMPLES) {
-    sampleSel.add(new Option(s.label, s.id));
-  }
-  sampleSel.value = SAMPLES.some((s) => s.id === initialSample) ? initialSample : SAMPLES[0].id;
-
-  async function fetchSample(id) {
-    const entry = SAMPLES.find((s) => s.id === id);
-    if (!entry) return FALLBACK_PLAN;
-    try {
-      const res = await fetch(entry.url);
-      if (!res.ok) return FALLBACK_PLAN;
-      const text = await res.text();
-      return parsePlanJSON(text).plan;
-    } catch {
-      return FALLBACK_PLAN;
-    }
-  }
-
-  let currentPlan = await fetchSample(sampleSel.value);
+  const chinese = /^zh/i.test(navigator.language);
+  for (const s of samples) sampleSel.add(new Option(chinese ? s.zh : s.en, s.id));
+  sampleSel.value = samples.some(s => s.id === initialSample) ? initialSample : SAMPLE_ID;
+  const currentPlan = samplePlan(sampleSel.value, chinese);
   let scene = null;
   let currentTheme = initialTheme;
   let currentView = initialView;
@@ -289,10 +242,9 @@ export async function bootStudio() {
 
   // Event bindings
   let loadSeq = 0;
-  sampleSel.onchange = async () => {
-    const seq = ++loadSeq;
-    const loaded = await fetchSample(sampleSel.value);
-    if (seq === loadSeq) controller.setPlan(loaded);
+  sampleSel.onchange = () => {
+    ++loadSeq;
+    controller.setPlan(samplePlan(sampleSel.value, chinese));
   };
   floorSel.onchange = () => scene?.setFloor(floorSel.value);
   undoBtn.onclick = () => controller.undo();
@@ -342,8 +294,9 @@ export async function bootStudio() {
       controller.setPlan(plan);
     },
     async loadSample(id) {
+      if (!samples.some(s => s.id === id)) throw Error('Unknown sample: ' + id);
       sampleSel.value = id;
-      await sampleSel.onchange();
+      sampleSel.onchange();
     },
     setTheme(t) { applyTheme(t); },
     setView(v) { applyView(v, true); },

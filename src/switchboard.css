@@ -79,6 +79,11 @@
 #hc-switchboard :is(.hc-expanded,.hc-empty-plan) .hc-control{display:none}
 #hc-switchboard :is(.hc-expanded,.hc-empty-plan) .hc-home{--home-right:var(--side)}
 #hc-switchboard .hc-options .hc-show-lights{display:none}
+/* Leave room for full room labels before falling back to horizontal scrolling. */
+@container hc (min-width:961px) and (min-height:591px) {
+  #hc-switchboard .hc-rooms:has(button:nth-child(8)) button{gap:6px;padding-inline:clamp(6px,.75cqw,12px)}
+  #hc-switchboard:lang(en) .hc-rooms:has(button:nth-child(8)) button{flex-direction:column;gap:4px;padding-inline:6px;font-size:13px}
+}
 @container hc (max-width:687px) and ((min-height:421px) or (max-width:559px)) {
   #hc-switchboard .hc-product{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
   #hc-switchboard .hc-home{--home-right:var(--side)}
@@ -111,10 +116,18 @@
   #hc-switchboard .hc-menu{margin-left:-6px}
   #hc-switchboard .hc-rooms button{min-width:53px}
 }
+@container hc (max-width:520px) and (min-height:461px) {
+  #hc-switchboard .hc-rooms button{flex-basis:20%;min-width:48px;padding-inline:4px}
+  #hc-switchboard .hc-rooms button span{max-width:100%}
+}
 @container hc (max-height:460px) {
   #hc-switchboard .hc-rooms button{height:40px}
   #hc-switchboard .hc-rooms button svg{display:none}
   #hc-switchboard .hc-zoom button,#hc-switchboard .hc-north{width:34px;height:34px}
+}
+/* Keep short labels on screen beside the dial. Long names can still scroll. */
+@container hc (min-width:688px) and (max-width:960px) {
+  #hc-switchboard .hc-rooms:has(button:nth-child(8)) button{min-width:48px;padding-inline:7px}
 }
 @container hc (max-height:285px) {
   #hc-switchboard .hc-product{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}

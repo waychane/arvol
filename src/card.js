@@ -1,9 +1,10 @@
-import { createWorld } from '../vendor/house-control/web/src/three/world.js';
-import { createFloorPlanScene } from './renderer/scene.js';
-import { prepare, fetchCardPlan, readLamp, command, makeStore, visibleLamps } from './lighting.js';
-import { interior } from './interior.js';
+import { createLegacyScene } from './legacy/scene.js';
+import { createFloorPlanScene, createSwitchboard } from './core/web.js';
+import { createLightController, visibleLamps } from './core/index.js';
+import { createHomeAssistantLights, isOnline } from './adapters/home-assistant.js';
+import { prepare, fetchCardPlan } from './lighting.js';
+import { SAMPLE_ID } from './southlight.js';
 import { glyph } from './icons.js';
-import { createSwitchboard } from './switchboard.js';
 import './editor/card-editor.js';
 import css from './card.css';
 
@@ -14,7 +15,7 @@ const studioNames = {
 };
 
 class HouseControl extends HTMLElement {
-  static getStubConfig() { return { bindings: {} }; }
+  static getStubConfig() { return { sample: SAMPLE_ID }; }
   static getConfigElement() { return document.createElement('ha-house-control-editor'); }
 
   constructor() {
@@ -27,7 +28,7 @@ class HouseControl extends HTMLElement {
   setConfig(config) {
     // A remote plan's anchors are unknown until it loads. Never bind its
     // entities to the built-in demo or silently show the demo in its place.
-    const prepared = config.plan_id ? null : prepare(config);
+    const prepared = config.plan_id ? null : prepare(config, { chinese: this.useChinese(config.language) });
     this._disconnectPlan();
     this.stop();
     this.rawConfig = config;
@@ -40,7 +41,7 @@ class HouseControl extends HTMLElement {
     this.showDraft = config.show_draft === true;
     this.planId = config.plan_id || null;
     this.loadedPlanSource = null;
-    this.store = prepared && makeStore(prepared);
+    this._bindLights();
     this.planError = null;
     if (this.isConnected) this._mount();
   }
@@ -61,10 +62,20 @@ class HouseControl extends HTMLElement {
   }
 
   _online() {
-    return !!this.home && this.home.connected !== false && this.home.connection?.connected !== false;
+    return isOnline(this.home);
+  }
+
+  _bindLights() {
+    this._lights?.dispose();
+    this._lights = this.plan && createLightController(this.plan,
+      createHomeAssistantLights(() => this.home), () => {
+        if (this.tiles) this._renderLights();
+      });
+    this.store = this._lights?.store;
   }
 
   _mount() {
+    if (this.plan && !this._lights) this._bindLights();
     if (this.plan) this.start();
     if (this.planId) this._connectPlan();
   }
@@ -124,14 +135,11 @@ class HouseControl extends HTMLElement {
       if (this._planRequest !== request) return;
       this.stop();
       this._refreshing = false;
-      // A saved plan with no bindings is a real, empty control surface.
-      // Only inline plans and the built-in example may simulate devices.
-      if (prepared.isV1) prepared.demo = false;
       this.plan = prepared;
       this.planError = null;
       this.loadedPlanSource = source;
       this.themeName = this.rawConfig.theme || prepared.model.v1?.theme || 'natural';
-      this.store = makeStore(prepared);
+      this._bindLights();
       this.start();
     } catch (err) {
       if (this._planRequest !== request) return;
@@ -140,6 +148,7 @@ class HouseControl extends HTMLElement {
       if (!this.plan || this.planError === 'not_found') {
         this.stop();
         this.plan = null;
+        this._bindLights();
         this._renderPlanStatus();
       } else {
         this._showRefreshError();
@@ -198,6 +207,8 @@ class HouseControl extends HTMLElement {
   disconnectedCallback() {
     this._disconnectPlan();
     this.stop();
+    this._lights?.dispose();
+    this._lights = this.store = null;
   }
 
   stop() {
@@ -213,14 +224,19 @@ class HouseControl extends HTMLElement {
     this.shadowRoot.replaceChildren();
   }
 
-  useChinese() {
-    return /^zh/i.test(this.configLanguage || this.home?.language || navigator.language);
+  useChinese(language = this.configLanguage) {
+    return /^zh/i.test(language || this.home?.language || globalThis.navigator?.language);
   }
 
   start() {
+    this.chinese = this.useChinese();
+    // HA may supply the user's language after setConfig has already run.
+    if (this.plan.sample && this.plan.chinese !== this.chinese) {
+      this.plan = prepare(this.rawConfig, { chinese: this.chinese });
+      this._bindLights();
+    }
     const { model, links, builtin, demo, isV1 } = this.plan;
     const root = this.shadowRoot;
-    this.chinese = this.useChinese();
     const tr = this.tr = (zh, en) => this.chinese ? zh : en;
     if (isV1) return this._startBoard();
     root.innerHTML = `<style></style><ha-card>
@@ -327,8 +343,7 @@ class HouseControl extends HTMLElement {
     const canvas = find('canvas');
     canvas.setAttribute('aria-label', tr('三维户型', '3D floor plan'));
     try {
-      this.world = createWorld(canvas, model, this.store, {
-        background: '#000000', style: interior(builtin),
+      this.world = createLegacyScene(canvas, this.plan, this.store, {
         onPick: t => {
           if (t?.kind === 'light') this.send(t.id);
           else this.selectRoom(t?.id ?? null);
@@ -373,7 +388,7 @@ class HouseControl extends HTMLElement {
     this.selectedRoom = null;
     this.expanded = false;
     this.tiles = new Map(model.lights.filter(lamp => demo || links.has(lamp.id))
-      .map(lamp => [lamp.id, { lamp, busy: false }]));
+      .map(lamp => [lamp.id, { lamp }]));
     const expand = active => {
       this.expanded = active;
       layout.classList.toggle('expanded', active);
@@ -443,16 +458,7 @@ class HouseControl extends HTMLElement {
 
   _updateBoard() {
     const { model, links, demo } = this.plan;
-    const lights = visibleLamps(this.plan, this.level, this.selectedRoom).map(({ id, name }) => {
-      const state = this.store.state.lights[id];
-      return {
-        id, name, on: state.on,
-        percent: state.on ? Math.max(1, Math.round(state.brightness * 100)) : 0,
-        available: state.available,
-        dimmable: state.dimmable && (demo || links.get(id)?.startsWith('light.')),
-        busy: this.tiles.get(id).busy || !!this.planError || !!this._refreshing,
-      };
-    });
+    const lights = this._lights.controls(this.level, this.selectedRoom, !!this.planError || !!this._refreshing);
     const offline = !demo && !this._online();
     const hint = [
       offline && this.tr('已断开', 'Offline'),
@@ -572,23 +578,16 @@ class HouseControl extends HTMLElement {
 
   sync() {
     if (!this.board) this._syncEditButton();
-    const { links, demo } = this.plan;
-    const online = this._online();
-    let changed = false;
-    for (const [id, tile] of this.tiles) {
-      const entity = online ? this.home.states?.[links.get(id)] : undefined;
-      if (!demo && (!tile.loaded || entity !== tile.last)) {
-        changed = true;
-        tile.loaded = true;
-        tile.last = entity;
-        this.store.update(id, readLamp(entity));
-        if (!this.board) this.paint(id);
-      } else if (demo && !this.board) this.paint(id);
-    }
     const editChanged = this.board && this.canEdit !== Boolean(this.planId && this.home?.user?.is_admin);
-    if ((!demo || this.board) && !changed && !editChanged && this.online === online) return;
-    this.online = online;
-    if (this.board) return this._updateBoard();
+    // A changed snapshot already triggers a single render for all aliases.
+    if (!this._lights.sync() && (editChanged || this.online !== this._online())) this._renderLights();
+  }
+
+  _renderLights() {
+    const { demo } = this.plan;
+    const online = this.online = this._online();
+    this._refreshControls();
+    if (this.board) return;
     this.summary();
     const draft = this.loadedPlanSource === 'draft';
     this.hint.hidden = !demo && online && !draft;
@@ -598,9 +597,10 @@ class HouseControl extends HTMLElement {
   }
 
   paint(id) {
-    const { tile, input, button, info, busy } = this.tiles.get(id);
+    const { tile, input, button, info } = this.tiles.get(id);
+    const busy = this._lights.isBusy(id);
     const s = this.store.state.lights[id];
-    const dim = s.dimmable && (this.plan.demo || this.plan.links.get(id)?.startsWith('light.'));
+    const dim = s.dimmable;
     const value = Math.max(1, Math.round(s.brightness * 100));
     tile.classList.toggle('on', s.on);
     tile.classList.toggle('unavailable', !s.available);
@@ -623,31 +623,15 @@ class HouseControl extends HTMLElement {
 
   async send(id, percent) {
     const tile = this.tiles?.get(id);
-    if (!tile || tile.busy || tile.button?.disabled || this.planError || this._refreshing) return;
-    if (this.plan.demo) {
-      const lamp = this.store.state.lights[id];
-      this.store.update(id, percent === undefined ? { on: !lamp.on } : { on: true, brightness: percent / 100 });
-      if (this.board) this._updateBoard();
-      else this.sync();
-      return;
-    }
-    const entity = this.plan.links.get(id);
-    const aliases = [...this.tiles].filter(([key]) => this.plan.links.get(key) === entity);
-    const setBusy = busy => {
-      for (const [key, alias] of aliases) {
-        alias.busy = busy;
-        if (!this.board) this.paint(key);
-      }
-      if (this.board) this._updateBoard();
-    };
-    setBusy(true);
-    this.notice('');
+    const lights = this._lights;
+    if (!tile || !lights || lights.isBusy(id) || tile.button?.disabled || this.planError || this._refreshing) return;
+    if (!this.plan.demo) this.notice('');
     try {
-      await command(this.home, this.plan.links, id, percent);
+      await lights.send(id, percent);
     } catch {
-      if (this.tiles?.get(id) === tile && !this.planError) this.notice(this.tr('操作失败，请检查设备和控制权限。', 'Command failed. Check device access.'));
-    } finally {
-      if (this.tiles?.get(id) === tile) setBusy(false);
+      if (lights === this._lights && this.tiles?.get(id) === tile && !this.planError) {
+        this.notice(this.tr('操作失败，请检查设备和控制权限。', 'Command failed. Check device access.'));
+      }
     }
   }
 }

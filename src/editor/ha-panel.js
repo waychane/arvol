@@ -18,19 +18,12 @@ import studioCss from './studio.css';
 import { FLOOR_MATERIALS, THEMES, WALL_MATERIALS } from '../model/constants.js';
 import { exportPlanJSON } from '../importers/json.js';
 import { exportPlanYAML, readPlanFile } from '../importers/yaml.js';
-import { createFloorPlanScene } from '../renderer/scene.js';
-import { prepare, readLamp, command, makeStore, visibleLamps } from '../lighting.js';
-import { createSwitchboard } from '../switchboard.js';
+import { createFloorPlanScene, createSwitchboard } from '../core/web.js';
+import { prepareModel, createLightController, unavailableLight, visibleLamps } from '../core/index.js';
+import { bindLights, createHomeAssistantLights, isOnline } from '../adapters/home-assistant.js';
 import { CorrectionController, applyFurnitureInputs } from './correction.js';
-import sample50 from '../../examples/plans/apt_50m2.json' with { type: 'json' };
-import sample100 from '../../examples/plans/apt_100m2.json' with { type: 'json' };
-import sample160 from '../../examples/plans/apt_160m2.json' with { type: 'json' };
-
-const BUILTIN_TEMPLATES = {
-  apt_50m2: { label: '示例：50㎡ 一室一厅', plan: sample50 },
-  apt_100m2: { label: '示例：100㎡ 三室两厅', plan: sample100 },
-  apt_160m2: { label: '示例：160㎡ 不规则大户型', plan: sample160 },
-};
+import { DEFAULT_TEMPLATE, samplePlan, samples } from './samples.js';
+import { SAMPLE_ID, sampleBrightness, southlightPlan } from '../southlight.js';
 
 const HA_AI_PROMPT_ZH = `请根据我上传的住宅户型平面图，使用 Home Assistant 中的 House Control 工具（house_control__*）帮我建立 3D 户型草稿：
 
@@ -279,6 +272,7 @@ const PANEL_EXTRA_CSS = `
   cursor: pointer;
   font-size: 12.5px;
 }
+.radio-card:first-child { grid-column: 1 / -1; }
 .radio-card input { margin-top: 2px; accent-color: var(--accent); }
 .radio-card small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .btn.subtle {
@@ -401,7 +395,7 @@ class HouseControlPanel extends HTMLElement {
     this._hasDraft = false;
     this._hasPublished = false;
     this._bindings = {};
-    this._pendingLights = new Set();
+    this._bindingsPending = null;
     this._areaBindings = {};
     this._suggestions = null;
     this._haContext = { floors: [], areas: [], entities: [] };
@@ -414,7 +408,7 @@ class HouseControlPanel extends HTMLElement {
     this._focusedRoomId = null;
     this._lightPlan = null;
     this._lightStore = null;
-    this._lightLastStates = new Map();
+    this._lights = null;
     this._underlayUrl = null;
     this._underlayOpacity = 0.35;
     this._underlayScale = 1.0;
@@ -424,7 +418,7 @@ class HouseControlPanel extends HTMLElement {
     this._serverRevision = 0;
     this._loadSeq = 0;
     this._listSeq = 0;
-    this._selectedPlan = 'template:apt_100m2';
+    this._selectedPlan = DEFAULT_TEMPLATE;
     this._saveError = false;
     this._loadError = false;
     this._failedTarget = null;
@@ -441,17 +435,32 @@ class HouseControlPanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     const wasOnline = this._online;
-    this._online = hass?.connected !== false && hass?.connection?.connected !== false;
+    const replaced = this._hass?.connection !== hass?.connection;
+    this._online = isOnline(hass);
     this._hass = hass;
     if (first && this.isConnected) {
       this._boot();
     } else if (this._initialized) {
-      this._syncLights();
-      if (wasOnline !== this._online) {
+      if (replaced || wasOnline !== this._online) {
+        // A connection can be replaced without an intermediate offline state.
+        // Retire its reads and callbacks before accepting the new snapshots.
+        this._loadSeq++;
+        this._listSeq++;
+        this._loadingSeq = null;
+        this._unsubscribeEvents();
+        this._invalidateBindings();
         this._updateSyncNotice();
         if (this._online) void this._retrySync({ automatic: true });
       }
+      this._lights?.sync();
     }
+  }
+
+  _invalidateBindings() {
+    if (!this._activePlanId) return;
+    this._bindingsPending = {};
+    this._board?.cancelAdjustment();
+    this._refreshControls();
   }
 
   _updateSyncNotice() {
@@ -461,7 +470,7 @@ class HouseControlPanel extends HTMLElement {
     const offline = !this._online;
     const failed = pending && this._saveError;
     const remote = this._remoteChanged && this._formDirty;
-    bar.hidden = !offline && !failed && !this._loadError && !this._subscriptionError && !remote;
+    bar.hidden = !offline && !failed && !this._loadError && !this._subscriptionError && !remote && !this._bindingsPending;
     const live = this.shadowRoot.getElementById('livePill');
     if (live) live.hidden = this._mode !== 'edit' || !this._unsubEvent || !bar.hidden || pending;
     if (bar.hidden) return;
@@ -469,6 +478,7 @@ class HouseControlPanel extends HTMLElement {
       ? (pending ? this._tr('已断线，修改尚未保存', 'Offline · Unsaved changes') : this._tr('已断线', 'Offline'))
       : failed ? this._tr('修改尚未保存', 'Unsaved changes')
       : remote ? this._tr('另一端已更新，输入内容尚未应用', 'Remote update · Unapplied input')
+      : this._bindingsPending && !this._loadError ? this._tr('灯位待同步', 'Light bindings pending')
       : this._tr('同步失败', 'Sync failed');
     const retry = bar.querySelector('button');
     retry.disabled = offline;
@@ -496,10 +506,11 @@ class HouseControlPanel extends HTMLElement {
     const seq = this._loadSeq;
     if (!await this._refreshPlanList(false) || seq !== this._loadSeq || this._pendingDraft) return;
     if (!pending && this._failedTarget && !this._formDirty && this._plans.some(p => p.id === this._failedTarget)) {
-      await this._loadHAPlan(this._failedTarget);
-    } else if (!pending && this._activePlanId) {
+      const samePlan = this._failedTarget === this._activePlanId;
+      await this._loadHAPlan(this._failedTarget, { keepCamera: samePlan, bindingsOnly: samePlan });
+    } else if ((!pending || this._bindingsPending) && this._activePlanId) {
       const listed = this._plans.find(p => p.id === this._activePlanId);
-      const target = listed?.id || this._plans[0]?.id || 'template:apt_100m2';
+      const target = listed?.id || this._plans[0]?.id || DEFAULT_TEMPLATE;
       await this._loadHAPlan(target, { keepCamera: Boolean(listed), bindingsOnly: true, background: true });
     } else if (!this._activePlanId && !controller.canUndo && this._plans.length) {
       await this._loadHAPlan(this._plans[0].id);
@@ -531,10 +542,7 @@ class HouseControlPanel extends HTMLElement {
     this._chipObserver?.disconnect();
     this._viewportWatch?.dispose();
     this._viewportWatch = null;
-    if (this._unsubEvent) {
-      this._unsubEvent();
-      this._unsubEvent = null;
-    }
+    this._unsubscribeEvents();
     clearTimeout(this._toastTimer);
     this._clearUnderlay();
     if (this._modalEscHandler) {
@@ -546,6 +554,7 @@ class HouseControlPanel extends HTMLElement {
       window.removeEventListener('popstate', this._urlLocationHandler);
       this._urlLocationHandler = null;
     }
+    this._disposeLights();
     this._board?.destroy();
     this._board = null;
     this._scene?.dispose();
@@ -670,7 +679,7 @@ class HouseControlPanel extends HTMLElement {
       <div class="modal-backdrop" id="modalBackdrop" hidden></div>
     </div>`;
 
-    this._controller = new CorrectionController(this._pendingDraft?.plan || sample100, {
+    this._controller = new CorrectionController(this._pendingDraft?.plan || southlightPlan(this._zh()), {
       onChange: ({ reason, plan, selected, keepCamera }) => {
         if (reason !== 'select') {
           this._scene?.setPlan(plan, { keepCamera: reason !== 'load' || keepCamera });
@@ -902,24 +911,36 @@ class HouseControlPanel extends HTMLElement {
     this._refreshControls();
   }
 
+  _disposeLights() {
+    this._offLight?.();
+    this._lights?.dispose();
+    this._offLight = this._lights = this._lightStore = this._lightPlan = null;
+  }
+
   _rebuildLightState() {
     if (!this._controller?.plan) return;
     // A replacement binding can reuse the same anchor ID. A drag started
     // against the previous entity must never finish against the new one.
-    this._board?.cancelAdjustment();
-    for (const id of this._lightPlan?.links.keys() || []) {
-      this._scene?.setLightState(id, readLamp(null));
+    this._board?.resetBindings();
+    // Also clear local preview lights when a saved revision reuses their IDs.
+    for (const lamp of this._lightPlan?.model.lights || []) {
+      this._scene?.setLightState(lamp.id, unavailableLight);
     }
     // Incomplete drafts must stay editable, but must not send light commands.
-    this._lightPlan = this._lightStore = null;
+    this._disposeLights();
     if (!this._controller.validation.valid) {
       this._refreshControls();
       return;
     }
     try {
-      this._lightPlan = prepare({ plan: this._controller.plan, bindings: this._bindings || {} },
-        { saved: true, hasStaleBindings: this._hasStaleBindings });
-      if (this._activePlanId) this._lightPlan.demo = false;
+      const saved = Boolean(this._activePlanId);
+      // Templates cannot use bindings from a previously selected home.
+      this._lightPlan = bindLights(prepareModel(this._controller.plan), saved ? this._bindings : {}, {
+        saved, hasStaleBindings: saved && this._hasStaleBindings,
+      });
+      if (!saved && this._selectedPlan === DEFAULT_TEMPLATE) {
+        this._lightPlan.initialBrightness = sampleBrightness();
+      }
     } catch (error) {
       // An invalid binding must never interrupt the pending edit or its save.
       this._refreshControls();
@@ -929,59 +950,22 @@ class HouseControlPanel extends HTMLElement {
     if (this._lightPlan.hasStaleBindings) {
       this._toast(this._tr('部分灯位已移除，请复核设备绑定', 'Some light anchors are missing. Review bindings.'));
     }
-    this._lightStore = makeStore(this._lightPlan);
-    this._lightLastStates.clear();
-    this._syncLights(true);
-  }
-
-  _syncLights(forceRender = false) {
-    if (!this._lightPlan || !this._lightStore) return;
-    const { links, demo, model } = this._lightPlan;
-    const online = Boolean(this._hass && this._hass.connected !== false && this._hass.connection?.connected !== false);
-    let changed = forceRender;
-
-    for (const lamp of model.lights) {
-      if (demo) {
-        const st = this._lightStore.state.lights[lamp.id];
-        if (st && forceRender) this._scene?.setLightState(lamp.id, st);
-        continue;
-      }
-      if (!links.has(lamp.id)) continue;
-      const entity = online ? this._hass?.states?.[links.get(lamp.id)] : undefined;
-      if (forceRender || this._lightLastStates.get(lamp.id) !== entity) {
-        this._lightLastStates.set(lamp.id, entity);
-        const next = readLamp(entity);
-        this._lightStore.update(lamp.id, next);
-        this._scene?.setLightState(lamp.id, this._lightStore.state.lights[lamp.id]);
-        changed = true;
-      }
-    }
-    if (changed) this._refreshControls();
+    this._lights = createLightController(this._lightPlan,
+      createHomeAssistantLights(() => this._hass), () => this._refreshControls());
+    const store = this._lightStore = this._lights.store;
+    const render = id => this._scene?.setLightState(id, store.state.lights[id]);
+    this._offLight = store.on(({ id }) => render(id));
+    for (const id of Object.keys(store.state.lights)) render(id);
+    this._refreshControls();
   }
 
   async _toggleLight(anchorId, percent) {
-    if (!this._lightPlan || !this._lightStore) return;
-    if (this._mode !== 'control' || (!this._lightPlan.demo && !this._lightPlan.links.has(anchorId))) return;
-    if (this._lightPlan.demo) {
-      const lamp = this._lightStore.state.lights[anchorId];
-      if (!lamp) return;
-      if (this._activePlanId) return;
-      this._lightStore.update(anchorId, percent === undefined ? { on: !lamp.on } : { on: true, brightness: percent / 100 });
-      this._scene?.setLightState(anchorId, this._lightStore.state.lights[anchorId]);
-      this._refreshControls();
-      return;
-    }
-    const entity = this._lightPlan.links.get(anchorId);
-    if (this._pendingLights.has(entity)) return;
-    this._pendingLights.add(entity);
-    this._refreshControls();
+    const lights = this._lights;
+    if (!lights || this._bindingsPending || this._mode !== 'control' || (this._lightPlan.demo && this._activePlanId)) return;
     try {
-      await command(this._hass, this._lightPlan.links, anchorId, percent);
+      await lights.send(anchorId, percent);
     } catch (err) {
-      this._toast(err?.message || this._tr('灯光控制失败，请检查设备权限', 'Light control failed'));
-    } finally {
-      this._pendingLights.delete(entity);
-      if (this.isConnected) this._refreshControls();
+      if (lights === this._lights) this._toast(err?.message || this._tr('灯光控制失败，请检查设备权限', 'Light control failed'));
     }
   }
 
@@ -1006,19 +990,7 @@ class HouseControlPanel extends HTMLElement {
     const floor = floors.find(f => f.id === this._scene?.floorId) || floors[0];
     const lighting = this._lightPlan;
     const demo = lighting?.demo && !this._activePlanId;
-    const visible = lighting && this._lightStore && (demo || lighting.links.size)
-      ? visibleLamps(lighting, floor?.id, this._focusedRoomId) : [];
-    const lights = visible.map(lamp => {
-      const entity = lighting.links.get(lamp.id);
-      const light = this._lightStore.state.lights[lamp.id];
-      return {
-        id: lamp.id, name: lamp.name || lamp.id, on: light.on,
-        percent: light.on ? Math.max(1, Math.round(light.brightness * 100)) : 0,
-        dimmable: light.dimmable && (demo || entity?.startsWith('light.')),
-        available: light.available && (demo || this._online),
-        busy: this._pendingLights.has(entity),
-      };
-    });
+    const lights = this._lights?.controls(floor?.id, this._focusedRoomId, !!this._bindingsPending) || [];
     const count = lights.filter(l => l.on && l.available).length;
     let status = count ? this._tr(`${count} 盏灯亮着`, `${count} on`) : this._tr('未开灯', 'All off');
     if (!lights.length) {
@@ -1161,6 +1133,10 @@ class HouseControlPanel extends HTMLElement {
             <div><b>${this._tr('空白草稿（推荐）', 'Blank Draft (Recommended)')}</b><small>${this._tr('等待 AI 根据你的户型图直接建模，不混入示例家具', 'Ready for AI modeling without sample rooms')}</small></div>
           </label>
           <label class="radio-card">
+            <input type="radio" name="planSeed" value="${SAMPLE_ID}">
+            <div><b>${this._tr('南窗 · 72㎡', 'Southlight · 72 m²')}</b><small>${this._tr('一室一书房，开放式餐厨和南向阳台。只复制户型，不绑定设备。', 'A bedroom, study, open kitchen and balcony. Copies the plan without device bindings.')}</small></div>
+          </label>
+          <label class="radio-card">
             <input type="radio" name="planSeed" value="sample">
             <div><b>${this._tr('100㎡ 示例模板', '100㎡ Sample')}</b><small>${this._tr('先体验 3D 编辑、主题切换与灯光绑定效果', 'Explore 3D editing and light bindings')}</small></div>
           </label>
@@ -1197,8 +1173,9 @@ class HouseControlPanel extends HTMLElement {
           submitBtn.disabled = false;
           return;
         }
-        if (seed === 'sample') {
-          await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: planId, expected_revision: 0, plan: { ...structuredClone(sample100), id: planId, name } });
+        if (seed === 'sample' || seed === SAMPLE_ID) {
+          const initial = samplePlan(seed === 'sample' ? 'apt_100m2' : SAMPLE_ID, this._zh());
+          await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: planId, expected_revision: 0, plan: { ...initial, id: planId, name } });
         } else {
           await this._hass.callWS({ type: 'house_control/plans/create', plan_id: planId, name, theme: this._theme });
         }
@@ -1274,7 +1251,7 @@ class HouseControlPanel extends HTMLElement {
       await this._refreshPlanList(false);
       if (planId !== this._activePlanId) return false;
       const removed = action === 'discard_draft' && !this._hasPublished;
-      const target = removed ? this._plans[0]?.id || 'template:apt_100m2' : planId;
+      const target = removed ? this._plans[0]?.id || DEFAULT_TEMPLATE : planId;
       return await this._loadHAPlan(target, { keepCamera: !removed });
     } catch (err) {
       this._toast(err.message || this._tr('操作失败', 'Action failed'));
@@ -1302,19 +1279,30 @@ class HouseControlPanel extends HTMLElement {
     this.shadowRoot.getElementById('viewTopBtn').classList.toggle('active', mode === 'top');
   }
 
+  _unsubscribeEvents() {
+    this._eventToken = null;
+    try { this._unsubEvent?.()?.catch?.(() => {}); } catch { /* old connection closed */ }
+    this._unsubEvent = null;
+  }
+
   async _subscribeEvents() {
-    if (!this._hass?.connection?.subscribeEvents || this._unsubEvent || this._subscribing === this._controller) return;
-    this._subscribing = this._controller;
+    if (!this._online || !this._hass?.connection?.subscribeEvents || this._eventToken) return;
+    const token = this._eventToken = {};
     const controller = this._controller;
+    const current = () => this.isConnected && this._controller === controller && this._eventToken === token;
     try {
       const unsubscribe = await this._hass.connection.subscribeEvents(async (ev) => {
         const pid = ev?.data?.plan_id;
         const action = ev?.data?.action;
-        if (this._controller !== controller || !this.isConnected || this._committing) return;
+        if (!current() || this._committing) return;
+        if (pid === this._activePlanId && action === 'bindings_saved') {
+          this._invalidateBindings();
+          this._updateSyncNotice();
+        }
         const seq = this._loadSeq;
         const firstPlan = !this._plans.length && !this._activePlanId && !controller.canUndo;
         await this._refreshPlanList(false);
-        if (seq !== this._loadSeq || this._loadingSeq || this._pendingDraft || this._committing) return;
+        if (!current() || seq !== this._loadSeq || this._loadingSeq || this._pendingDraft || this._committing) return;
         if (pid && (this._activePlanId === pid || firstPlan)) {
           const listed = this._plans.find(p => p.id === pid);
           if (action === 'draft_saved' && listed?.draftRevision === this._serverRevision && this._hasDraft) return;
@@ -1324,22 +1312,24 @@ class HouseControlPanel extends HTMLElement {
             return;
           }
           if (action === 'draft_discarded' && !listed) {
-            await this._loadHAPlan(this._plans[0]?.id || 'template:apt_100m2', { background: true });
+            await this._loadHAPlan(this._plans[0]?.id || DEFAULT_TEMPLATE, { background: true });
             return;
           }
           if (!await this._loadHAPlan(pid, { keepCamera: !firstPlan, bindingsOnly: action === 'bindings_saved', background: true })) return;
           this._toast(this._tr(`实时同步：${pid}（${action}）`, `Live update: ${pid} (${action})`));
         }
       }, 'house_control_plan_updated');
-      if (this.isConnected && this._controller === controller) {
+      if (current()) {
         this._unsubEvent = unsubscribe;
         this._subscriptionError = false;
       }
-      else unsubscribe();
+      else await unsubscribe();
     } catch {
-      if (this._controller === controller) this._subscriptionError = true;
+      if (current()) {
+        this._eventToken = null;
+        this._subscriptionError = true;
+      }
     } finally {
-      if (this._subscribing === controller) this._subscribing = null;
       if (this._controller === controller && this.isConnected) this._updateSyncNotice();
     }
   }
@@ -1372,15 +1362,15 @@ class HouseControlPanel extends HTMLElement {
       option.title = fullName;
       sel.add(option);
     }
-    for (const [k, t] of Object.entries(BUILTIN_TEMPLATES)) {
-      sel.add(new Option(t.label, `template:${k}`));
+    for (const s of samples) {
+      sel.add(new Option(this._tr('示例 · ' + s.zh, 'Sample · ' + s.en), 'template:' + s.id));
     }
 
     sel.value = this._selectedPlan;
     this._refreshControls();
     if (autoLoadFirst) {
       const preferred = this._plans.find(p => p.id === preferredPlanId);
-      return this._loadHAPlan(preferred?.id || this._plans[0]?.id || 'template:apt_100m2');
+      return this._loadHAPlan(preferred?.id || this._plans[0]?.id || DEFAULT_TEMPLATE);
     }
     return true;
   }
@@ -1393,12 +1383,16 @@ class HouseControlPanel extends HTMLElement {
     try {
       if ((!discardLocal && !await this._flushDraft()) || seq !== this._loadSeq) return false;
       const previous = this._controller.plan;
-      const template = planId.startsWith('template:') && BUILTIN_TEMPLATES[planId.slice(9)];
-      const res = template
-        ? { plan: template.plan, source: 'template' }
-        : await this._hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target: 'auto' });
-      // A slower selection or live refresh cannot replace newer local work.
-      if (seq !== this._loadSeq || this._controller.plan !== previous) return false;
+      const template = planId.startsWith('template:');
+      let res, pending;
+      do {
+        pending = this._bindingsPending;
+        res = template
+          ? { plan: samplePlan(planId.slice(9), this._zh()), source: 'template' }
+          : await this._hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target: 'auto' });
+        if (seq !== this._loadSeq || this._controller.plan !== previous) return false;
+        // A second rebind can arrive while the first read is still in flight.
+      } while (planId === this._activePlanId && pending !== this._bindingsPending);
       if (!res?.plan) throw new Error(this._tr('未找到户型', 'Plan not found'));
       if (background && this._formDirty) {
         this._remoteChanged = true;
@@ -1411,11 +1405,13 @@ class HouseControlPanel extends HTMLElement {
       }
       this._loadError = false;
       this._failedTarget = null;
+      this._bindingsPending = null;
       this._bindings = res.bindings || {};
       this._hasStaleBindings = res.hasStaleBindings === true;
       this._areaBindings = res.areaBindings || {};
       this._suggestions = null;
-      if (bindingsOnly && planId === this._selectedPlan && this._serverRevision === res.plan.metadata?.revision) {
+      if (bindingsOnly && planId === this._selectedPlan && this._serverRevision === res.plan.metadata?.revision &&
+          this._planSource === res.source) {
         this._rebuildLightState();
         if (this._tab === 'bindings' && !this._formDirty) this._renderSidebar();
         return true;
@@ -1445,7 +1441,10 @@ class HouseControlPanel extends HTMLElement {
       }
       return false;
     } finally {
-      if (this._loadingSeq === seq) this._loadingSeq = null;
+      if (this._loadingSeq === seq) {
+        this._loadingSeq = null;
+        this._updateSyncNotice();
+      }
     }
   }
 

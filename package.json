@@ -1,12 +1,14 @@
 {
   "name": "ha-house-control",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:core": "node scripts/build.mjs --core",
     "test": "node --test test/*.test.js",
+    "test:core": "node --test test/core.test.js test/devices.test.js test/model.test.js test/renderer.test.js test/scene.test.js",
     "test:py": "python3 -m unittest discover -s tests -v",
     "test:all": "npm test && npm run test:py",
     "mcp": "node mcp/server.js",

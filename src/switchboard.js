@@ -281,6 +281,7 @@ export function createSwitchboard(container, actions) {
 
   function update(next) {
     if (disposed) return;
+    if (state.planId !== next.planId) controls.resetBindings();
     if (state.planId !== next.planId || state.floorId !== next.floorId) {
       selection = null;
       controls.update([], null);
@@ -331,7 +332,7 @@ export function createSwitchboard(container, actions) {
   }
 
   return {
-    canvas, update, project, selectLight, setExpanded, cancelAdjustment: controls.cancel,
+    canvas, update, project, selectLight, setExpanded, cancelAdjustment: controls.cancel, resetBindings: controls.resetBindings,
     setUnavailable(value) {
       q('.hc-fallback').hidden = !value;
       q('.hc-corners').hidden = render.hidden = Boolean(value);

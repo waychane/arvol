@@ -1,8 +1,6 @@
 # Third-Party Notices and License Compliance
 
-This project remains licensed under the **MIT License** (see [LICENSE](LICENSE)). All third-party dependencies, upstream codebases, and technical references have been audited for MIT compatibility.
-
-No proprietary assets, paid 3D models, paid textures, or license-incompatible code have been introduced.
+This project remains licensed under the **MIT License** (see [LICENSE](LICENSE)). The following notices describe the upstream components and references used by this project.
 
 ---
 
@@ -13,7 +11,11 @@ No proprietary assets, paid 3D models, paid textures, or license-incompatible co
 - **Commit / Version**: `af1d89cc8f8f1346cf33ea770ed459371ae5e238`
 - **License**: MIT License (verbatim copy in `vendor/house-control/LICENSE`)
 - **Copyright**: Copyright (c) 2026 0xProbability
-- **Scope of Reuse**: Legacy 3D floor plan parser, Studio demo plan, lighting renderer, and WebGL world under `vendor/house-control/`, retained for 100% backward compatibility with existing `<ha-house-control>` dashboards. See [NOTICE.md](NOTICE.md).
+- **Scope of Reuse** — The classic card uses the original parser, Studio sample and WebGL world under `vendor/house-control/`. The independent schema 1.0 renderer retains attribution for related implementations in its camera, materials, UV projection and furniture code. See [NOTICE.md](NOTICE.md).
+
+### Earcut (Mapbox)
+
+Three.js includes [Earcut 3.0.2](https://github.com/mapbox/earcut/tree/v3.0.2) in its triangulation code. Browser builds carry the [ISC license](docs/EARCUT-LICENSE.txt) and copyright notice for Mapbox (2024).
 
 ---
 
@@ -35,7 +37,7 @@ No proprietary assets, paid 3D models, paid textures, or license-incompatible co
 ### Homeslice
 - **Repository**: https://github.com/headtr1ck/homeslice
 - **License**: MIT License
-- **Scope of Reference**: Studied Home Assistant's official LLM API registration pattern (`homeassistant.helpers.llm.API`, `llm.Tool`, `llm.async_register_api`, HA 2026.8+ `async_get_tools` hook, and HA `ToolResult`/`ToolAnnotations` compatibility) as well as Home Assistant Floor/Area/Device/Entity registry traversal patterns used to inform our independent implementation in `custom_components/house_control/ai_tools.py` and `custom_components/house_control/matching.py`. No code was copied verbatim without independent re-implementation for House Control's schema and draft/publish workflow.
+- **Scope of Reference** — HA LLM registration, registry traversal and administrator checks. The administrator helper in `ai_tools.py` matches the pattern in [Homeslice's LLM module](https://github.com/headtr1ck/homeslice/blob/2567c0cfa874663d0f4850215bf78a5461e9078f/custom_components/homeslice/llm.py#L228-L233). The HA package includes the [Homeslice MIT notice](custom_components/house_control/HOMESLICE-LICENSE.txt).
 
 ### NeonPlan 3D
 - **Repository**: https://github.com/Mastershort/neonplan3d
@@ -44,8 +46,8 @@ No proprietary assets, paid 3D models, paid textures, or license-incompatible co
 
 ### Cabane
 - **Repository**: https://github.com/cabane-app/cabane
-- **License**: Non-commercial / Custom ("Other")
-- **Scope of Reference**: **Product specification and visual/UX workflow reference ONLY** (draft vs. published separation, explicit user confirmation gates, separation of Home Assistant household bindings from model files). **Zero code, zero 3D models, zero textures, and zero assets were copied from Cabane.**
+- **License** — [PolyForm Noncommercial 1.0.0](https://github.com/cabane-app/cabane/blob/c81e461c90e4587ec3e897e3f274a8bbb9ccfd39/LICENSE)
+- **Scope of Reference** — Product workflows for drafts, publication confirmation and separation of household bindings from plan documents.
 
 ---
 

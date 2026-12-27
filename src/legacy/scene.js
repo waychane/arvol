@@ -1,6 +1,7 @@
 import * as T from 'three';
-import { at, box, cyl, mat } from '../vendor/house-control/web/src/three/kit.js';
-import { footprint } from '../vendor/house-control/web/src/three/furniture.js';
+import { createWorld } from '../../vendor/house-control/web/src/three/world.js';
+import { at, box, cyl, mat } from '../../vendor/house-control/web/src/three/kit.js';
+import { footprint } from '../../vendor/house-control/web/src/three/furniture.js';
 
 const ivory = '#f4ead6', oat = '#d3b99a', oak = '#b78960', cocoa = '#614231';
 const ink = '#343430', brass = '#c59a5c';
@@ -189,7 +190,7 @@ function furnish(items,fallback) {
   return root;
 }
 
-export function interior(builtin) {
+function interior(builtin) {
   return {
     furnish,
     finish(house) {
@@ -228,4 +229,11 @@ export function interior(builtin) {
       }
     },
   };
+}
+
+// Upstream rendering, styling and device decorations stay in the classic card.
+export function createLegacyScene(canvas, { model, builtin }, store, handlers) {
+  return createWorld(canvas, model, store, {
+    background: '#000000', style: interior(builtin), ...handlers,
+  });
 }

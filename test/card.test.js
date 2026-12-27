@@ -34,12 +34,14 @@ function setup() {
     connection: { subscribeEvents: cb => new Promise(resolve => subscriptions.push({ cb, resolve })) },
   };
   const c = new Card();
-  c._renderPlanStatus = c._showRefreshError = c.sync = c.notice = () => {};
+  c._renderPlanStatus = c._showRefreshError = c.sync = c.summary = c.notice = () => {};
   c.start = () => {
     c.chinese = false;
+    c.tr = (_, en) => en;
+    c.hint = {};
     c.tiles = new Map([...c.plan.links.keys()].map(id => [id, { button: {} }]));
   };
-  c.paint = id => { c.tiles.get(id).button.disabled = c.tiles.get(id).busy; };
+  c.paint = id => { c.tiles.get(id).button.disabled = c._lights.isBusy(id); };
   c.setConfig({ plan_id: 'one' });
   c.hass = hass;
   c.isConnected = true;
@@ -128,7 +130,7 @@ function mountBoard(c) {
   c.level = c.plan.model.levels[0].id;
   c.selectedRoom = null;
   c.tiles = new Map(c.plan.model.lights.filter(l => c.plan.demo || c.plan.links.has(l.id))
-    .map(lamp => [lamp.id, { lamp, busy: false }]));
+    .map(lamp => [lamp.id, { lamp }]));
   c.board = {
     update(state) { this.state = state; },
     selectLight(id) { this.selected = id; },
@@ -207,5 +209,35 @@ test('unbound saved v1 plans have no fake lights, inline demos stay local', asyn
   assert.equal(c.board.state.hint, 'Demo');
   await c.send('living.ceiling', 60);
   assert.equal(c.board.state.lights[0].percent, 60);
+  assert.equal(commands.length, 0);
+});
+
+test('the new card stub opts into Southlight while old YAML continues to use the six Studio anchors', () => {
+  const c = new Card();
+  const stub = Card.getStubConfig();
+  assert.equal(stub.sample, 'southlight');
+  c.setConfig(stub);
+  assert.equal(c.plan.model.v1.id, 'southlight');
+  assert.equal(c.plan.demo, true);
+  assert.equal(c.plan.links.size, 0);
+  c.setConfig({});
+  assert.equal(c.plan.builtin, true);
+  assert.equal(c.plan.isV1, false);
+  const ids = ['main.ceiling', 'main.bed', 'main.desk', 'main.shelf', 'bath.ceiling', 'hall.ceiling'];
+  const bindings = Object.fromEntries(ids.map((id, i) => [id, 'light.classic_' + i]));
+  c.setConfig({ bindings });
+  assert.equal(c.plan.builtin, true);
+  assert.equal(c.plan.demo, false);
+  assert.deepEqual(Object.fromEntries(c.plan.links), bindings);
+});
+
+test('a missing saved plan cannot fall back to the sample or to an earlier request', async () => {
+  const { c, requests, commands } = setup();
+  c.setConfig({ ...Card.getStubConfig(), plan_id: 'missing' });
+  requests[0].resolve(response);
+  requests[1].reject({ code: 'not_found' });
+  await settle();
+  assert.equal(c.plan, null);
+  assert.equal(c.planError, 'not_found');
   assert.equal(commands.length, 0);
 });

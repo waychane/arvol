@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { suggestEntityBindings } from '../src/ai/ha-matching.js';
+import { migrateLegacyToV1 } from '../src/model/migration.js';
+import sample from '../examples/plans/apt_100m2.json' with { type: 'json' };
 import { prepare, fetchCardPlan, readLamp, command, makeStore, visibleLamps } from '../src/lighting.js';
 
 const desk = 'main.desk';
@@ -166,4 +169,86 @@ test('remote cards require explicit draft preview and never substitute drafts on
   }) }, config);
   assert.equal(plan.demo, false);
   assert.equal(plan.hasStaleBindings, true);
+});
+
+test('migrated schema 1.0 plans require separate, validated device bindings', () => {
+  const v1 = migrateLegacyToV1({
+    rooms: [{ id: 'main', rect: [0, 0, 5, 4] }],
+    lights: [{ id: 'main.ceiling', room: 'main', pos: [2, 2] }],
+  });
+  // prepare() works directly on schemaVersion 1.0 plans and validates bindings strictly
+  const prepDemo = prepare({ plan: v1 });
+  assert.equal(prepDemo.isV1, true);
+  assert.equal(prepDemo.demo, true);
+  assert.equal(prepDemo.model.lights.length, 1);
+
+  const prepBound = prepare({ plan: v1, bindings: { 'main.ceiling': 'light.studio_main' } });
+  assert.equal(prepBound.demo, false);
+  assert.throws(() => prepare({ plan: v1, bindings: { 'main.ceiling': 'lock.front_door' } }));
+});
+
+test('bilingual CN/EN Home Assistant area and entity matcher suggests accurate bindings without auto-activating', () => {
+  const plan = structuredClone(sample);
+  const haContext = {
+    floors: [{ floor_id: 'gf', name: 'Ground Floor', level: 0 }],
+    areas: [
+      { area_id: 'master_br', name: 'Master Bedroom', aliases: ['主人房'] },
+      { area_id: 'living', name: 'Living Room' },
+      { area_id: 'kitchen_area', name: '厨房' },
+    ],
+    entities: [
+      { entity_id: 'light.master_ceiling', domain: 'light', name: '主卧吸顶灯', area_id: 'master_br' },
+      { entity_id: 'climate.master_ac', domain: 'climate', name: '主卧空调', area_id: 'master_br' },
+      { entity_id: 'light.living_pendant', domain: 'light', name: '客厅主灯', area_id: 'living' },
+    ],
+  };
+  const out = suggestEntityBindings(plan, haContext);
+  const masterMatch = out.roomMatches.find((r) => r.roomId === 'master_bedroom');
+  assert.equal(masterMatch.suggestedHaAreaId, 'master_br');
+  assert.ok(masterMatch.confidence >= 0.8);
+
+  const masterLight = out.entitySuggestions.find((e) => e.entityId === 'light.master_ceiling');
+  assert.equal(masterLight.anchorId, 'master.ceiling');
+  assert.equal(masterLight.requiresConfirmation, true);
+
+  const masterAc = out.entitySuggestions.find((e) => e.entityId === 'climate.master_ac');
+  assert.equal(masterAc.status, 'suggested_default_position');
+  assert.ok(Array.isArray(masterAc.suggestedPosition));
+});
+
+test('the Studio preset never lights up matching IDs in custom or saved homes', async () => {
+  const studio = prepare({});
+  assert.equal(makeStore(studio).state.lights['main.ceiling'].brightness, 0.85);
+  assert.equal(makeStore(studio).state.lights['main.ceiling'].on, true);
+  const custom = {
+    rooms: [{ id: 'main', rect: [0, 0, 5, 4] }],
+    lights: [{ id: 'main.ceiling', room: 'main', type: 'ceiling', pos: [2, 2], link: { id: entity, service: 'homeassistant' } }],
+  };
+  for (const plan of [custom, migrateLegacyToV1(custom)]) {
+    const inline = prepare({ plan });
+    assert.equal(inline.demo, true);
+    assert.equal(inline.links.size, 0);
+    assert.equal(makeStore(inline).state.lights['main.ceiling'].on, false);
+    for (const source of ['draft', 'published']) {
+      const { hass, calls } = fixture();
+      hass.callWS = async () => ({ plan, source, bindings: {} });
+      const { plan: saved } = await fetchCardPlan(hass, {
+        plan_id: 'home', show_draft: true, bindings: { 'main.ceiling': entity },
+      });
+      assert.equal(saved.demo, false);
+      assert.deepEqual(visibleLamps(saved), []);
+      await command(hass, saved.links, 'main.ceiling');
+      assert.deepEqual(calls, []);
+    }
+  }
+});
+
+test('the HA adapter rejects out-of-domain targets at dispatch, even for a manually supplied map', async () => {
+  const { hass, calls } = fixture();
+  hass.states['lock.door'] = { state: 'on' };
+  for (const value of ['lock.door', null, 3]) {
+    await command(hass, new Map([[desk, value]]), desk);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(readLamp(hass.states[entity], 'switch.example').dimmable, false);
 });

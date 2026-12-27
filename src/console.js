@@ -67,7 +67,7 @@ export function createConsole(host, { chinese, onSelect, onSend }) {
   const prevBtn = q('[data-icon=prev]'), nextBtn = q('[data-icon=next]');
   const list = q('.hc-list'), tray = q('.hc-tray-list');
   const rows = new Map();
-  const pendingIds = new Set();
+  let pendingIds = new Set();
   let lights = [], active, gesture, lastFocus, disposed = false;
 
   function closeList(restore = true) {
@@ -116,11 +116,12 @@ export function createConsole(host, { chinese, onSelect, onSend }) {
   async function send(id, percent) {
     if (disposed || pendingIds.has(id) || !enabled(lights.find(item => item.id === id))) return;
     if (gesture?.id === id) cancel();
-    pendingIds.add(id);
+    const pending = pendingIds;
+    pending.add(id);
     try {
       await onSend(id, percent);
     } finally {
-      pendingIds.delete(id);
+      pending.delete(id);
     }
   }
   prevBtn.onclick = () => step(-1);
@@ -271,8 +272,15 @@ export function createConsole(host, { chinese, onSelect, onSend }) {
     if (!gesture) paint(level(active));
   }
 
+  // The same anchor may control a different device after a reload. A late
+  // completion can release only the lock from its original binding set.
+  function resetBindings() {
+    cancel();
+    pendingIds = new Set();
+  }
+
   update([], null);
-  return { update, cancel, showList: trigger => openList({ currentTarget: trigger }), destroy() {
+  return { update, cancel, resetBindings, showList: trigger => openList({ currentTarget: trigger }), destroy() {
     disposed = true;
     cancel();
     closeList(false);

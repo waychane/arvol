@@ -81,7 +81,16 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 <summary>Advanced / Developer Mode: Offline Studio, YAML Config & Standalone Node MCP Server</summary>
 
 ### Manual YAML Card Config
-The following example uses a saved plan. The built-in demo and inline `plan:` configurations also remain available.
+Cards added through the visual picker start with [Southlight](examples/plans/southlight.json), a fictional 72 m² home. Its seven lights run locally. Adjusting them sends no commands to Home Assistant. An empty Studio opens the same preview. Creating a draft from the template copies the floor plan and light positions without the simulated brightness values.
+
+```yaml
+type: custom:ha-house-control
+sample: southlight
+```
+
+Existing cards without a plan or sample keep the classic layout and its six light IDs. Inline `plan:` configurations still work. A saved `plan_id` takes priority over the sample, even if loading fails. Switching plans in the visual editor clears draft preview. Enable it again to view the new plan's draft.
+
+To display a saved plan, use the following configuration.
 
 ```yaml
 type: custom:ha-house-control
@@ -102,7 +111,11 @@ npm run test:all
 python3 -m http.server 8080
 ```
 
-Open `http://localhost:8080/studio.html` (offline Studio with 50㎡ / 100㎡ / 160㎡ benchmark homes) or `http://localhost:8080/preview.html` (classic lighting demo).
+Open `http://localhost:8080/studio.html` for the offline Studio. It bundles Southlight and the 50, 100 and 160 m² examples. Open `http://localhost:8080/preview.html` for the Southlight card or `http://localhost:8080/preview.html?classic=1` for the classic card.
+
+For a host-independent build, run `npm run build:core` and `npm run test:core`. Use `build/core/index.js` for floor plan data or `build/core/web.js` for data plus 3D rendering and controls. Both are self-contained ES modules. See [engine entry points](docs/ARCHITECTURE.md#engine-entry-points).
+
+The [light adapter example](docs/ARCHITECTURE.md#light-adapters) uses a local device to test dimming, shared lights across rooms and offline behavior without connecting to hardware.
 
 ### Standalone Node MCP Server (Non-HA Development)
 The repository also includes a standalone Node.js MCP server (`mcp/server.js`, 42 tools + 4 resources) for local non-HA workflows:
@@ -124,6 +137,7 @@ HOUSE_CONTROL_MCP_TOKEN="replace-with-strong-secret" node mcp/server.js --http -
 - [`src/model/schema/floorplan.schema.json`](src/model/schema/floorplan.schema.json) — JSON Schema Draft 2020-12
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Architecture, HA LLM/MCP API & WebSocket reference
 - [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) — Automated tests, 3 benchmark floor plans, WebGL screenshots & P2 roadmap
+- [`southlight.json`](examples/plans/southlight.json) — Southlight, the 72 m² default sample (JSON)
 - [`examples/plans/`](examples/plans/) — Fictional 50㎡, 100㎡, and 160㎡ residences (JSON, YAML, and 2D schematics)
 - [`NOTICE.md`](NOTICE.md) & [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — Licenses & third-party attribution
 

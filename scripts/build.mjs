@@ -3,20 +3,20 @@ import { readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const read = path => readFileSync(path, 'utf8').trim();
-const notices = [
+const attribution = [
   'House Control for Home Assistant · https://github.com/waychane/ha-house-control',
   'Based on House Control · https://github.com/0xProbabillity/house-control',
   read('LICENSE'),
+];
+const notices = [
+  ...attribution,
   'Three.js · https://threejs.org/',
   read('node_modules/three/LICENSE'),
+  'Earcut 3.0.2 · https://github.com/mapbox/earcut/tree/v3.0.2',
+  read('docs/EARCUT-LICENSE.txt'),
 ];
 
 const banner = items => ({ js: '/*!\n' + items.join('\n\n') + '\n*/' });
-const studioBanner = banner([...notices,
-  'js-yaml · https://github.com/nodeca/js-yaml',
-  read('node_modules/js-yaml/LICENSE'),
-]);
-
 const shared = {
   format: 'esm',
   bundle: true,
@@ -29,38 +29,58 @@ const shared = {
   logLevel: 'info',
 };
 
-await build({
-  ...shared,
-  entryPoints: ['src/card.js'],
-  outfile: 'dist/ha-house-control.js',
-});
+if (process.argv.includes('--core')) {
+  // Both entries work on their own. A browser host needs only web.js.
+  await build({
+    ...shared,
+    banner: banner(attribution),
+    entryPoints: ['src/core/index.js'],
+    outfile: 'build/core/index.js',
+  });
+  await build({
+    ...shared,
+    entryPoints: ['src/core/web.js'],
+    outfile: 'build/core/web.js',
+  });
+} else {
+  const studioBanner = banner([...notices,
+    'js-yaml · https://github.com/nodeca/js-yaml',
+    read('node_modules/js-yaml/LICENSE'),
+  ]);
 
-await build({
-  ...shared,
-  banner: studioBanner,
-  entryPoints: ['src/editor/studio.js'],
-  outfile: 'dist/ha-house-control-studio.js',
-});
+  await build({
+    ...shared,
+    entryPoints: ['src/card.js'],
+    outfile: 'dist/ha-house-control.js',
+  });
 
-// HA loads both modules in one window. Share the renderer there, while
-// keeping the two standalone dist/ files independently installable.
-const outdir = 'custom_components/house_control/frontend';
-const { metafile } = await build({
-  ...shared,
-  banner: studioBanner,
-  entryPoints: {
-    'ha-house-control': 'src/card.js',
-    'ha-house-control-panel': 'src/editor/ha-panel.js',
-  },
-  outdir,
-  splitting: true,
-  chunkNames: 'shared-[hash]',
-  metafile: true,
-});
+  await build({
+    ...shared,
+    banner: studioBanner,
+    entryPoints: ['src/editor/studio.js'],
+    outfile: 'dist/ha-house-control-studio.js',
+  });
 
-const current = new Set(Object.keys(metafile.outputs).map(path => basename(path)));
-for (const file of readdirSync(outdir)) {
-  if (!/^shared-[A-Z0-9]{8}\.js$/.test(file) || current.has(file)) continue;
-  const path = join(outdir, file);
-  if (read(path).startsWith('/*!\n' + notices[0] + '\n')) unlinkSync(path);
+  // HA loads both modules in one window. Share the renderer there, while
+  // keeping the two standalone dist/ files independently installable.
+  const outdir = 'custom_components/house_control/frontend';
+  const { metafile } = await build({
+    ...shared,
+    banner: studioBanner,
+    entryPoints: {
+      'ha-house-control': 'src/card.js',
+      'ha-house-control-panel': 'src/editor/ha-panel.js',
+    },
+    outdir,
+    splitting: true,
+    chunkNames: 'shared-[hash]',
+    metafile: true,
+  });
+
+  const current = new Set(Object.keys(metafile.outputs).map(path => basename(path)));
+  for (const file of readdirSync(outdir)) {
+    if (!/^shared-[A-Z0-9]{8}\.js$/.test(file) || current.has(file)) continue;
+    const path = join(outdir, file);
+    if (read(path).startsWith('/*!\n' + notices[0] + '\n')) unlinkSync(path);
+  }
 }

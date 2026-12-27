@@ -8,6 +8,7 @@
 
 import { SCHEMA_VERSION, getFurnitureSpec, resolveFurnitureType } from './constants.js';
 import { rectToPolygon, roundM } from './geometry.js';
+import { normalizeFloorPlan } from './normalization.js';
 
 export function isV1FloorPlan(plan) {
   return Boolean(plan && typeof plan === 'object' && plan.schemaVersion === SCHEMA_VERSION && Array.isArray(plan.floors));
@@ -77,7 +78,7 @@ export function migrateLegacyToV1(legacy, options = {}) {
       .map((o, oIdx) => {
         const kind = o.type === 'window' ? 'window' : o.type === 'open' ? 'opening' : 'door';
         const sillHeight = kind === 'window' ? (o.sill ?? 0.85) : 0;
-        const head = o.head ?? (kind === 'window' ? 2.1 : 2.1);
+        const head = o.head ?? 2.1;
         return {
           id: o.id || `${lvl.id}_${kind}_${oIdx + 1}`,
           kind,
@@ -132,7 +133,7 @@ export function migrateLegacyToV1(legacy, options = {}) {
       name: lvl.name || lvl.id,
       levelIndex: idx,
       height,
-      ...(Number.isFinite(legacy.interiorWallHeight) ? { interiorWallHeight: legacy.interiorWallHeight } : {}),
+      ...(Number.isFinite(legacy.interiorWallHeight) ? { interiorWallHeight: Math.min(legacy.interiorWallHeight, height) } : {}),
       rooms: lvlRooms,
       walls: [],
       openings: lvlOpenings,
@@ -141,6 +142,22 @@ export function migrateLegacyToV1(legacy, options = {}) {
     };
   });
 
+  // The old renderer cut interior walls down for visibility. Schema 1.0
+  // validates that number as a physical wall height. Raise the cut only
+  // where a shared wall hosts an opening and never exceed the floor height.
+  if (Number.isFinite(legacy.interiorWallHeight)) {
+    const resolved = normalizeFloorPlan({ floors });
+    for (const [i, floor] of floors.entries()) {
+      const { walls, openings } = resolved.floors[i];
+      const shared = new Set(walls.filter(w => w.kind === 'interior').map(w => w.id));
+      for (const opening of openings) {
+        if (!shared.has(opening.wallId)) continue;
+        const top = roundM(opening.sillHeight + opening.height);
+        if (top > floor.interiorWallHeight) floor.interiorWallHeight = Math.min(top, floor.height);
+      }
+    }
+  }
+  const calibrated = legacy.metadata?.scaleCalibrated === true && legacy.metadata?.estimatedDimensions !== true;
   return {
     schemaVersion: SCHEMA_VERSION,
     id: (legacy.id || legacy.name || 'home').toLowerCase().replace(/[^a-z0-9_.-]+/g, '_').replace(/^[^a-z0-9]+/, '') || 'home',
@@ -162,8 +179,8 @@ export function migrateLegacyToV1(legacy, options = {}) {
     floors,
     metadata: {
       source: 'migrated_legacy_v1',
-      scaleCalibrated: true,
-      estimatedDimensions: false,
+      scaleCalibrated: calibrated,
+      estimatedDimensions: !calibrated,
       revision: 1,
     },
   };

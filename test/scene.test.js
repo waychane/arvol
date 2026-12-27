@@ -177,3 +177,19 @@ test('a new plan resets focus and selection, and WebGL restoration redraws at th
   canvas.dispatchEvent(new Event('webglcontextrestored'));
   assert.equal(gpu.frames, final);
 });
+
+test('returning from a hidden WebView repairs a stale drawing buffer without a resize callback', t => {
+  const { canvas, document, gpu, scene } = setup(t);
+  scene.setViewMode('top', { instant: true });
+  for (const [w,h] of [[470,300], [0,0], [375,323], [524,550]]) {
+    document.hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    canvas.clientWidth = w;
+    canvas.clientHeight = h;
+    const old = gpu.size;
+    document.hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(gpu.size, w && h ? [w,h] : old);
+    assert.equal(scene.viewMode, 'top');
+  }
+});

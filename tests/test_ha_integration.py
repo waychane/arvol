@@ -287,7 +287,7 @@ class TestHouseControlHAIntegration(unittest.TestCase):
         asyncio.run(run())
 
     def test_benchmark_plans_validate_in_python(self) -> None:
-        for fname in ("apt_50m2.json", "apt_100m2.json", "apt_160m2.json"):
+        for fname in ("southlight.json", "apt_50m2.json", "apt_100m2.json", "apt_160m2.json"):
             plan = json.loads((REPO_ROOT / "examples" / "plans" / fname).read_text(encoding="utf-8"))
             res = validation.validate_plan(plan)
             self.assertTrue(res["valid"], f"{fname} failed validation: {res['errors']}")
