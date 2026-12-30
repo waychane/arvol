@@ -1,4 +1,4 @@
-"""Persistent Home Assistant storage for House Control floor plans, drafts, revisions, and entity bindings.
+"""Persistent Home Assistant storage for Arvol floor plans, drafts, revisions, and entity bindings.
 
 Broadcasts `house_control_plan_updated` on `hass.bus` whenever any draft, published plan,
 or binding changes so both the HA Sidebar Studio and `<ha-house-control>` cards auto-refresh live.

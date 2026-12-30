@@ -2,7 +2,7 @@
 <html lang="zh-Hans">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>南窗 · House Control</title>
+<title>南窗 · Arvol</title>
 <style>
   body {margin:0;background:#e3e5e2;color:#4d534e;font:13px/1.5 system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
   main {width:min(1140px,96vw);padding:20px 0}
@@ -30,7 +30,7 @@
   const tr = (cn, en) => zh ? cn : en;
   document.documentElement.lang = zh ? 'zh-Hans' : 'en';
   document.body.classList.toggle('classic', classic);
-  document.title = (classic ? tr('经典公寓', 'Classic Studio') : tr('南窗', 'Southlight')) + ' · House Control';
+  document.title = (classic ? tr('经典公寓', 'Classic Studio') : tr('南窗', 'Southlight')) + ' · Arvol';
   document.getElementById('help').textContent = classic
     ? tr('拖动旋转 · 点击房间聚焦 · 点击灯具开关灯', 'Drag to rotate · Select a room to focus · Tap a light to toggle')
     : tr('72㎡ · 点击灯位后用旋钮调光 · 仅模拟', '72 m² · Select a light, then use the dial · Simulation only');

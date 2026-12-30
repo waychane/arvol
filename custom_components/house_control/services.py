@@ -1,4 +1,4 @@
-"""Home Assistant services for House Control floor plan validation and draft management."""
+"""Home Assistant services for Arvol floor plan validation and draft management."""
 
 from __future__ import annotations
 

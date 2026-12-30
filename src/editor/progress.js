@@ -15,7 +15,7 @@ function renderProgress(h,root,review) {
   const picker=plan.floors.length>1?`<select aria-label="${tr('楼层','Floor')}">${plan.floors.map(f=>`<option value="${esc(f.id)}">${esc(f.name||f.id)}</option>`).join('')}</select>`:'';
   const title=esc(plan.name||id);
   root.innerHTML=`<style>${css}</style><div class="pg-wrap">
-    <div class="pg-line pg-header"><b>House Control</b>${review?button('guide',tr('‹ 配置进度','‹ Setup')):button('library',tr('‹ 我的户型','‹ My plans'))}</div>
+    <div class="pg-line pg-header"><b>Arvol Studio</b>${review?button('guide',tr('‹ 配置进度','‹ Setup')):button('library',tr('‹ 我的户型','‹ My plans'))}</div>
     <div class="pg-layout ${review?'pg-review':''}"><div class="pg-scene">
       <div class="pg-line">${review?`<div class="pg-tabs">${button('iso','3D')}${button('top',tr('俯视','Top'))}</div><div class="pg-tabs">${button('natural',tr('自然','Natural'))}${button('white',tr('白模','White model'))}</div>`:button('control',tr('打开 3D','Open 3D'),'pg-pill')}</div>
       <div class="pg-canvas"><canvas aria-label="${tr('3D 户型','3D floor plan')}"></canvas></div>

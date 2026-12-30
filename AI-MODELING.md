@@ -1,6 +1,6 @@
 # AI-MODELING.md — Technical Reference for AI Agents
 
-This document is designed for AI agents (Claude, Gemini, Codex, Cursor, Home Assistant Assist, and future coding agents) that generate, edit, validate, or extend **House Control** 3D residential floor plans.
+This document is designed for AI agents (Claude, Gemini, Codex, Cursor, Home Assistant Assist, and future coding agents) that generate, edit, validate, or extend **Arvol** 3D residential floor plans.
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * Atomic, revisioned floor plan store for the standalone House Control MCP Server.
+ * Atomic, revisioned floor plan store for the standalone Arvol MCP Server.
  *
  * Security & Separation of Concerns (Sections 11 & 13):
  *  - Plan IDs are strictly validated against safe slugs (no path traversal).

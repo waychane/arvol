@@ -1,13 +1,13 @@
 {
   "domain": "house_control",
-  "name": "House Control 3D Floor Plan",
+  "name": "Arvol",
   "codeowners": ["@waychane"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
-  "documentation": "https://github.com/waychane/ha-house-control",
+  "documentation": "https://github.com/waychane/arvol",
   "integration_type": "service",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/waychane/ha-house-control/issues",
+  "issue_tracker": "https://github.com/waychane/arvol/issues",
   "requirements": [],
   "version": "0.7.1"
 }

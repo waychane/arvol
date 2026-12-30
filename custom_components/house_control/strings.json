@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "House Control 3D Floor Plan",
+        "title": "Arvol",
         "description": "Enable local 3D floor plan storage, WebSocket API, and Home Assistant LLM / MCP tools."
       }
     },
     "abort": {
-      "single_instance_allowed": "House Control is already configured."
+      "single_instance_allowed": "Arvol is already configured."
     }
   }
 }

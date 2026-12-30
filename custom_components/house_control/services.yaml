@@ -1,6 +1,6 @@
 validate_plan:
   name: Validate floor plan
-  description: Validate a stored or inline House Control schemaVersion 1.0 floor plan.
+  description: Validate a stored or inline Arvol schemaVersion 1.0 floor plan.
   fields:
     plan_id:
       name: Plan ID

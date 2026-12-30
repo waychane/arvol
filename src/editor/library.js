@@ -291,7 +291,7 @@ function renderLibrary(host, root, mode) {
       || (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
     const count = list.length;
     root.innerHTML = `<style>${libraryCss}</style><div class="hc-lib">
-      <header class="hcl-line"><div class="hcl-brand">${button('menu',icon('menu'),'hcl-round',tr('主菜单','Main menu'))}${logo}House Control</div>
+      <header class="hcl-line"><div class="hcl-brand">${button('menu',icon('menu'),'hcl-round',tr('主菜单','Main menu'))}${logo}Arvol Studio</div>
       ${isHome && count ? button('library', icon('prev') + tr('我的户型','My plans'), 'hcl-back') :
         button('boards',icon('dashboard') + tr('仪表板','Dashboards'),'hcl-back')}</header>
       ${isHome ? homeView(tr, count > 0) : `

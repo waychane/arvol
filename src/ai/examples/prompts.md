@@ -1,13 +1,13 @@
-# House Control AI Modeling Prompts (Ready to Copy)
+# Arvol AI Modeling Prompts (Ready to Copy)
 
-Below are copy-pasteable prompts for any vision-capable AI client connected to the **House Control MCP Server** (Claude Desktop, Claude Code, Cursor, or Home Assistant Assist + MCP Server).
+Below are copy-pasteable prompts for any vision-capable AI client connected to the **Arvol MCP Server** (Claude Desktop, Claude Code, Cursor, or Home Assistant Assist + MCP Server).
 
 ---
 
 ## 1. 从户型平面图新建 3D 户型（中文提示词）
 
 ```text
-请根据我上传的住宅户型平面图，通过 House Control MCP 工具为我建立一个结构化的 3D 户型草稿。
+请根据我上传的住宅户型平面图，通过 Arvol MCP 工具为我建立一个结构化的 3D 户型草稿。
 
 请严格按以下步骤执行：
 1. 先调用 get_modeling_guide 和 get_furniture_catalog，了解坐标系统、共享墙体规则和家具目录。
@@ -26,7 +26,7 @@ Below are copy-pasteable prompts for any vision-capable AI client connected to t
 ## 2. Create 3D Floor Plan from Image (English Prompt)
 
 ```text
-Analyze my uploaded residential floor plan image and build an interactive 3D floor plan draft using the House Control MCP tools.
+Analyze my uploaded residential floor plan image and build an interactive 3D floor plan draft using the Arvol MCP tools.
 
 Follow this workflow strictly:
 1. Call get_modeling_guide and get_furniture_catalog first.

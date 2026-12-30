@@ -1,5 +1,5 @@
 /**
- * Registers all House Control MCP Tools and Resources on an McpServer instance.
+ * Registers all Arvol MCP Tools and Resources on an McpServer instance.
  *
  * Covers every required tool group in Section 6:
  *  - Plan management (7): list_plans, get_plan, create_plan, create_draft, duplicate_plan, import_plan, export_plan
@@ -50,11 +50,12 @@ function errorResult(code, message, suggestion = null, extra = {}) {
 }
 
 /**
- * Create a fully-configured House Control MCP Server with all tools and resources.
+ * Create a fully-configured Arvol MCP Server with all tools and resources.
  */
 export function createHouseControlMcpServer({ store, haClient, version = packageInfo.version }) {
   const server = new McpServer({
     name: 'ha-house-control-mcp',
+    title: 'Arvol',
     version,
   });
 
@@ -616,7 +617,7 @@ export function createHouseControlMcpServer({ store, haClient, version = package
   });
 
   server.registerTool('get_schema', {
-    description: 'Return the official JSON Schema Draft 2020-12 for House Control floor plans.',
+    description: 'Return the official JSON Schema Draft 2020-12 for Arvol floor plans.',
     inputSchema: {},
   }, async () => jsonResult({ ok: true, schema: getFloorPlanSchema() }));
 
@@ -914,21 +915,21 @@ export function createHouseControlMcpServer({ store, haClient, version = package
   // ==================== 7. MCP RESOURCES ====================
 
   server.registerResource('schema', 'house-control://schema', {
-    description: 'House Control Floor Plan JSON Schema Draft 2020-12',
+    description: 'Arvol Floor Plan JSON Schema Draft 2020-12',
     mimeType: 'application/json',
   }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(getFloorPlanSchema(), null, 2) }],
   }));
 
   server.registerResource('guide', 'house-control://guide', {
-    description: 'House Control AI 3D Floor Plan Modeling Guide',
+    description: 'Arvol AI 3D Floor Plan Modeling Guide',
     mimeType: 'text/markdown',
   }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: 'text/markdown', text: buildModelingGuide() }],
   }));
 
   server.registerResource('catalog', 'house-control://catalog', {
-    description: 'House Control Parametric Furniture & Material Catalog',
+    description: 'Arvol Parametric Furniture & Material Catalog',
     mimeType: 'application/json',
   }, async (uri) => ({
     contents: [{

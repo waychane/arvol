@@ -372,7 +372,7 @@ class HouseControl extends HTMLElement {
       this.visibility.observe(canvas);
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.world.intro();
     } catch (error) {
-      console.warn('House Control: renderer unavailable', error);
+      console.warn('Arvol: renderer unavailable', error);
       find('.stage').hidden = reset.hidden = expand.hidden = true;
       find('.layout').classList.add('flat');
       this.notice(tr('无法显示三维户型，请检查 WebGL 2 支持。', '3D view unavailable. Check WebGL 2 support.'));
@@ -450,7 +450,7 @@ class HouseControl extends HTMLElement {
       for (const [id, state] of Object.entries(this.store.state.lights)) scene.setLightState(id, state);
       this.v1Unsub = this.store.on(({ id }) => scene.setLightState(id, this.store.state.lights[id]));
     } catch (error) {
-      console.warn('House Control: renderer unavailable', error);
+      console.warn('Arvol: renderer unavailable', error);
       this.board.setUnavailable(true);
     }
     if (this.planError) this._showRefreshError();
@@ -651,7 +651,7 @@ class HouseControl extends HTMLElement {
 if (!customElements.get('ha-house-control')) {
   customElements.define('ha-house-control', HouseControl);
   (window.customCards ??= []).push({
-    type: 'ha-house-control', name: 'House Control', preview: true,
+    type: 'ha-house-control', name: 'Arvol', preview: true,
     description: 'Interactive 3D lighting · 3D 户型灯光控制',
   });
 }

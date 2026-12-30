@@ -28,7 +28,7 @@ export class HomeAssistantClient {
 
   async _haTemplate(template) {
     if (!this.url || !this.token) {
-      throw new Error('Home Assistant connection not configured. Set HA_URL and HA_TOKEN, or connect through Home Assistant\'s built-in MCP Server + House Control integration.');
+      throw new Error('Home Assistant connection not configured. Set HA_URL and HA_TOKEN, or connect through Home Assistant\'s built-in MCP Server + Arvol integration.');
     }
     const res = await fetch(`${this.url}/api/template`, {
       method: 'POST',

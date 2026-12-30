@@ -29,23 +29,23 @@ import { DEFAULT_TEMPLATE, samplePlan, samples } from './samples.js';
 import { floorDrawing } from './thumbnail.js';
 import { sampleBrightness, southlightPlan } from '../southlight.js';
 
-const HA_AI_PROMPT_ZH = `请根据我上传的住宅户型平面图，使用 Home Assistant 中的 House Control 工具（house_control__*）帮我建立 3D 户型草稿：
+const HA_AI_PROMPT_ZH = `请根据我上传的住宅户型平面图，使用 Home Assistant 中的 Arvol 工具（house_control__*）帮我建立 3D 户型草稿：
 
 1. 先调用 house_control__get_guide 获取坐标规范、家具目录以及我 Home Assistant 中真实的楼层、区域和灯具列表。
 2. 识别户型方向与比例尺（若无尺寸标注，请保持正确比例并将 metadata.estimatedDimensions 设为 true，不要把估算尺寸标为实测值）。
 3. 调用 house_control__create_plan 创建草稿，然后用 house_control__apply_operations 批量添加房间多边形（相邻房间共享精确边界坐标）、独立隔断、门窗（普通门/推拉门/阳台落地推拉门/普通窗/落地窗/飘窗）和主要简约家具（不要添加不存在的房间或杂物）。
 4. 调用 house_control__validate_plan（必要时调用 house_control__repair_plan）修复所有错误。
 5. 调用 house_control__get_top_view 与原图核对，再调用 house_control__get_isometric_view 检查三维比例。
-6. 向我汇报房间面积与待确认项；我会在 Home Assistant 左侧边栏的 House Control 中实时查看 3D 效果，待我确认后再调用 house_control__publish_plan(confirm=true) 正式发布。`;
+6. 向我汇报房间面积与待确认项；我会在 Home Assistant 左侧边栏的 Arvol 中实时查看 3D 效果，待我确认后再调用 house_control__publish_plan(confirm=true) 正式发布。`;
 
-const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and build a 3D floor plan draft using Home Assistant's House Control tools (house_control__*):
+const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and build a 3D floor plan draft using Home Assistant's Arvol tools (house_control__*):
 
 1. Call house_control__get_guide first to read the coordinate rules, furniture catalog, and my Home Assistant's real floors, areas, and entities.
 2. Determine orientation and scale (if no dimension labels exist, preserve visual proportions, set metadata.estimatedDimensions = true, and ask me for one known wall length afterward to run calibrate_scale).
 3. Call house_control__create_plan, then batch rooms (adjacent rooms share exact boundary coordinates), openings, and essential minimalist furniture via house_control__apply_operations (no invented clutter).
 4. Call house_control__validate_plan (and house_control__repair_plan if needed) until there are 0 errors.
 5. Call house_control__get_top_view and house_control__get_isometric_view to verify layout and proportions.
-6. Summarize room areas and uncertain items. I will inspect the live 3D draft in Home Assistant's House Control panel and confirm before you call house_control__publish_plan(confirm=true).`;
+6. Summarize room areas and uncertain items. I will inspect the live 3D draft in Home Assistant's Arvol panel and confirm before you call house_control__publish_plan(confirm=true).`;
 
 const PANEL_EXTRA_CSS = `
 :host {
@@ -659,7 +659,7 @@ class HouseControlPanel extends HTMLElement {
           <div class="topbar">
             <div class="pill-group">
               <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4H16M2 9H16M2 14H16" stroke="currentColor" stroke-width="1.6"/></svg></button>
-              <div class="brand">House Control <small id="brandMode"></small></div>
+              <div class="brand">Arvol <small id="brandMode"></small></div>
               <select class="ctrl" id="planSelect" aria-label="Plan"></select>
               <button class="draft-pill" id="draftIndicator" type="button" hidden><span class="long-label">${this._tr('有未发布草稿', 'Unpublished Draft')}</span><span class="short-label">${this._tr('草稿', 'Draft')}</span></button>
               <button class="btn" id="newPlanBtn" type="button" hidden>+ ${this._tr('新建', 'New')}</button>
@@ -799,7 +799,7 @@ class HouseControlPanel extends HTMLElement {
         },
       });
     } catch (err) {
-      console.warn('House Control Studio WebGL unavailable:', err);
+      console.warn('Arvol Studio WebGL unavailable:', err);
       root.getElementById('webglFallback').hidden = false;
       this._board.setUnavailable(true);
     }
@@ -1183,7 +1183,7 @@ class HouseControlPanel extends HTMLElement {
       </div>
       <div class="modal-body">
         <ol class="guide-steps">
-          <li>${this._tr('在 HA「设置 → 设备与服务」启用官方 <b>Model Context Protocol Server</b>，并勾选 <b>House Control 3D Floor Plan</b>。', 'Enable HA built-in <b>Model Context Protocol Server</b> and allow <b>House Control 3D Floor Plan</b>.')}</li>
+          <li>${this._tr('在 HA「设置 → 设备与服务」启用官方 <b>Model Context Protocol Server</b>，并勾选 <b>Arvol</b>。', 'Enable the built-in HA <b>Model Context Protocol Server</b> and allow <b>Arvol</b>.')}</li>
           <li>${this._tr('把下方提示词和你的住宅户型平面图一起发给已连接 HA MCP 的视觉 AI（如 Claude / Cursor / Codex）。', 'Send this prompt with your floor plan image to a vision-capable AI client connected to HA MCP.')}</li>
           <li>${this._tr('草稿保存后，打开「我的户型 → 配置进度」，核对模型，选择绑定灯光或跳过，再确认发布。', 'In My plans, open Setup. Review the draft, link lights or skip, then confirm publication.')}</li>
         </ol>

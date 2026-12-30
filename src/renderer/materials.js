@@ -1,5 +1,5 @@
 /**
- * Theme-aware PBR materials and procedural world-space textures for House Control 3D renderer.
+ * Theme-aware PBR materials and procedural world-space textures for Arvol 3D renderer.
  *
  * Themes:
  *  - natural: Scandinavian minimalist warm white walls, light oak floors, soft daylight shadows.

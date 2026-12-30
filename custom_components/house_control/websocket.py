@@ -1,4 +1,4 @@
-"""Authenticated Home Assistant WebSocket API for House Control cards and sidebar Studio."""
+"""Authenticated Home Assistant WebSocket API for Arvol cards and sidebar Studio."""
 
 from __future__ import annotations
 

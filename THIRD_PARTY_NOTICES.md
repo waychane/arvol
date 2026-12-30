@@ -42,7 +42,7 @@ Three.js includes [Earcut 3.0.2](https://github.com/mapbox/earcut/tree/v3.0.2) i
 ### NeonPlan 3D
 - **Repository**: https://github.com/Mastershort/neonplan3d
 - **License**: MIT License
-- **Scope of Reference**: Studied room polygon schema ideas (per-room `aliases`, `ceiling_height`, `floor_material`, wall/opening structure) and white-model/natural theme concepts. Implemented independently for House Control's minimalist aesthetic.
+- **Scope of Reference**: Studied room polygon schema ideas (per-room `aliases`, `ceiling_height`, `floor_material`, wall/opening structure) and white-model/natural theme concepts. Implemented independently for Arvol's minimalist aesthetic.
 
 ### Cabane
 - **Repository**: https://github.com/cabane-app/cabane

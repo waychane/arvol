@@ -1,5 +1,5 @@
 /**
- * Visual zero-YAML config editor (`<ha-house-control-editor>`) for the House Control Lovelace card.
+ * Visual zero-YAML config editor (`<ha-house-control-editor>`) for the Arvol Lovelace card.
  *
  * Uses standard Home Assistant CSS custom properties so it blends natively with
  * light/dark HA themes without external UI library dependencies.
@@ -340,13 +340,13 @@ export class HouseControlCardEditor extends HTMLElement {
     if (this._loadingPlans || (!this._plans && !this._planError)) {
       planHint.textContent = this._tr('正在加载已保存的户型…', 'Loading saved plans…');
     } else if (this._planError) {
-      planHint.textContent = this._tr('无法刷新户型列表，请检查连接和 House Control 集成后重试。', 'Could not refresh plans. Check the connection and House Control integration, then retry.');
+      planHint.textContent = this._tr('无法刷新户型列表，请检查连接和 Arvol 集成后重试。', 'Could not refresh plans. Check the connection and Arvol integration, then retry.');
     } else if (preview) {
       planHint.textContent = this._tr('示例灯光仅在本地模拟。选择已保存的户型即可控制绑定的设备。', 'Sample lights are simulated locally. Select a saved plan to control linked devices.');
     } else if (selected?.hasDraft && !selected.hasPublished && this._config.show_draft !== true) {
       planHint.textContent = this._tr('该户型仅有草稿。请先发布，或勾选下方的草稿预览。', 'This plan has only a draft. Publish it or enable draft preview below.');
     } else if (!plans.length) {
-      planHint.textContent = this._tr('还没有保存的户型。打开左侧「House Control」工作台，通过 AI 或导入创建您的第一个户型。', 'No saved plans yet. Open the sidebar "House Control" Studio to create one via AI or import.');
+      planHint.textContent = this._tr('还没有保存的户型。打开左侧「Arvol」工作台，通过 AI 或导入创建您的第一个户型。', 'No saved plans yet. Open Arvol in the sidebar to create one with AI or import a plan.');
     } else {
       planHint.textContent = this._tr(`已找到 ${plans.length} 个保存的户型，发布或绑定更新后卡片会自动实时刷新。`, `${plans.length} saved plan(s) found. Cards auto-refresh live on publish or binding updates.`);
     }

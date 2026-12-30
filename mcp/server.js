@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Standalone Standard MCP Server for House Control AI 3D Floor Plan Modeling.
+ * Standalone Standard MCP Server for Arvol AI 3D Floor Plan Modeling.
  *
  * Security defaults (Section 13):
  *  - Default transport is `stdio` (zero open network ports).
@@ -127,7 +127,7 @@ export async function startServer(argv = process.argv) {
   });
 
   await new Promise((resolveListen) => httpServer.listen(args.port, args.host, resolveListen));
-  console.error(`House Control MCP HTTP server listening on http://${args.host}:${args.port}/mcp`);
+  console.error(`Arvol MCP HTTP server listening on http://${args.host}:${args.port}/mcp`);
   return { mode: 'http', httpServer, store };
 }
 

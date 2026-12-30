@@ -1,24 +1,24 @@
-# House Control 使用指南
+# Arvol 使用指南
 
 [返回首页](../README.zh-CN.md) · [English](GUIDE.md) · **简体中文**
 
-管理员可以在侧边栏的**工作台**里创建、核对和发布户型。日常看户型、开关灯、调亮度，用仪表板上的 **House Control 卡片**就可以。两处共用保存在 Home Assistant 里的户型和灯光绑定。
+管理员可以从侧边栏打开 **Arvol**，在工作台（Arvol Studio）里创建、核对和发布户型。日常看户型、开关灯、调亮度，用仪表板上的 **Arvol 卡片**就可以。两处共用保存在 Home Assistant 里的户型和灯光绑定。
 
 [安装](#安装) · [打开工作台](#打开工作台) · [根据平面图建模](#根据平面图建模) · [仪表板](#仪表板卡片) · [卡片配置](#卡片配置) · [更新](#更新与回退) · [开发](#本地开发)
 
 ## 安装
 
 <!-- ha-marketplace:exclude-start -->
-Home Assistant 2026.11 及以上版本可用 [Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)，更早的版本可用 [HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)。如果链接无法打开，前往「设置 → Marketplace → 从链接添加」或「HACS → ⋮ → 自定义仓库」，粘贴下方地址。需要选择类别时，选 **Integration（集成）**。
+Home Assistant 2026.11 及以上版本可用 [Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=arvol&category=integration)，更早的版本可用 [HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=arvol&category=integration)。如果链接无法打开，前往「设置 → Marketplace → 从链接添加」或「HACS → ⋮ → 自定义仓库」，粘贴下方地址。需要选择类别时，选 **Integration（集成）**。
 
 ```text
-https://github.com/waychane/ha-house-control
+https://github.com/waychane/arvol
 ```
 <!-- ha-marketplace:exclude-end -->
 
-1. 安装 House Control。如果选择手动安装，下载[发布包](https://github.com/waychane/ha-house-control/releases/latest)，把包内 `custom_components/` 下的 `house_control` 文件夹完整复制到 `/config/custom_components/` 下，包括 `frontend/` 下的共享脚本。
-2. **重启 Home Assistant。** 前往[设置 → 设备与服务 → 添加集成](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)，搜索并添加 **House Control 3D Floor Plan**。
-3. 刷新浏览器或重新打开 App。管理员可以在侧边栏看到 **House Control**。集成会自动注册前端资源，无需单独安装卡片。
+1. 安装 Arvol。如果选择手动安装，下载[发布包](https://github.com/waychane/arvol/releases/latest)，把包内 `custom_components/` 下的 `house_control` 文件夹完整复制到 `/config/custom_components/` 下，包括 `frontend/` 下的共享脚本。
+2. **重启 Home Assistant。** 前往[设置 → 设备与服务 → 添加集成](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)，搜索并添加 **Arvol**。
+3. 刷新浏览器或重新打开 App。管理员可以在侧边栏看到 **Arvol**。集成会自动注册前端资源，无需单独安装卡片。
 
 ## 打开工作台
 
@@ -33,7 +33,7 @@ https://github.com/waychane/ha-house-control
 
 在 3D 界面点「⋯ → 我的户型」。如果已经保存过户型，再点「新建户型」回到创建页。「体验示例」只在本地模拟七盏灯。选择「以南窗为模板」，确认名称和 ID 后才会创建独立草稿。
 
-创建页的「导入户型」支持最大 2 MiB 的 House Control JSON 或 YAML 文件。使用新 ID 可以保留原有户型。**编辑器内的「导入到草稿」会在确认后替换当前草稿。** 如果两份都要保留，建议先导出一份副本。
+创建页的「导入户型」支持最大 2 MiB 的 Arvol JSON 或 YAML 文件。使用新 ID 可以保留原有户型。**编辑器内的「导入到草稿」会在确认后替换当前草稿。** 如果两份都要保留，建议先导出一份副本。
 
 ## 根据平面图建模
 
@@ -41,7 +41,7 @@ https://github.com/waychane/ha-house-control
 
 如果想让 AI 照着图纸建模，需要一个支持识别图片和调用 MCP 工具的客户端。
 
-1. 在「设置 → 设备与服务」里添加 Home Assistant 官方的 **Model Context Protocol Server**。在它的 LLM API 选项中勾选 **House Control 3D Floor Plan**。
+1. 在「设置 → 设备与服务」里添加 Home Assistant 官方的 **Model Context Protocol Server**。在它的 LLM API 选项中勾选 **Arvol**。
 2. 将客户端连接到这台服务器，确认能看到 `house_control__get_guide` 工具。创建和修改草稿需要管理员权限。
 3. 在工作台选择「用 AI 创建 → 一键复制提示词」。把提示词和图纸一起发给客户端。图纸没有尺寸标注时，最好再提供一段已知的墙长。
 4. 从「我的户型 → 配置进度」打开草稿。发布前核对估算尺寸和存疑的空间，灯光绑定在工作台里确认保存。
@@ -60,7 +60,7 @@ https://github.com/waychane/ha-house-control
 
 ![预览发布版，选择目标仪表板、视图和卡片外观](screenshots/readme/dashboard-zh.png)
 
-点「添加到仪表板」，选择可编辑的仪表板和视图，再设置初始视角和外观。这个对话框里的预览不会发送设备指令。点「添加卡片 → 打开仪表板」即可查看。也可以在 HA 中选择「编辑仪表板 → 添加卡片 → House Control」。
+点「添加到仪表板」，选择可编辑的仪表板和视图，再设置初始视角和外观。这个对话框里的预览不会发送设备指令。点「添加卡片 → 打开仪表板」即可查看。也可以在 HA 中选择「编辑仪表板 → 添加卡片 → Arvol」。
 
 - 「管理卡片」可以更改显示设置或移除卡片，户型仍会保留。如果原卡片优先显示草稿，在这里保存后会改为显示发布版。
 - 工作台会检查所选仪表板中是否已有该户型的卡片。遇到嵌套卡片或同一户型的多张卡片，请在 HA 中编辑。使用 YAML 仪表板或不支持的布局时，点「手动添加 → 复制 YAML」，将配置粘贴到相应视图。
@@ -113,9 +113,11 @@ sample: southlight
 
 ## 更新与回退
 
+旧版可能显示 **House Control** 或 **House Control 3D Floor Plan**。直接更新原集成即可。Arvol 沿用集成标识 `house_control`、卡片类型 `custom:ha-house-control` 和资源文件 `ha-house-control.js`。原有户型、灯光绑定和仪表板 YAML 都无需修改。
+
 先备份 Home Assistant，再从「设置 → 更新」或 HACS 检查更新。更新整个集成后重启 Home Assistant，刷新浏览器或重新打开 App。如需回退，先保留升级后新增的编辑，再恢复上一版集成和匹配的升级前备份。
 
-卸载时，先在「设置 → 设备与服务」中移除 **House Control 3D Floor Plan**，再从 Marketplace 或 HACS 卸载 House Control。手动安装的用户可移除对应的集成目录。最后重启 Home Assistant。
+卸载时，先在「设置 → 设备与服务」中移除 **Arvol**，再从 Marketplace 或 HACS 卸载 Arvol。手动安装的用户可移除对应的集成目录。最后重启 Home Assistant。
 
 ## 本地开发
 

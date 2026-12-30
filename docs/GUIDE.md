@@ -1,24 +1,24 @@
-# House Control user guide
+# Arvol user guide
 
 [Home](../README.md) · **English** · [简体中文](GUIDE.zh-CN.md)
 
-The sidebar **Studio** is for administrators. Use it to create and publish plans. Add a **House Control** card to the dashboard you use every day. Both views use the plans and light bindings stored in Home Assistant.
+Administrators can open **Arvol** in the sidebar to create and publish plans in **Arvol Studio**. Add an **Arvol** card to the dashboard you use every day. Both views use the plans and light bindings stored in Home Assistant.
 
 [Installation](#installation) · [Studio](#opening-studio) · [AI modeling](#modeling-from-an-image) · [Dashboard](#dashboard-cards) · [YAML](#card-options) · [Updates](#updates-and-rollback) · [Development](#local-development)
 
 ## Installation
 
 <!-- ha-marketplace:exclude-start -->
-Use [Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration) on Home Assistant 2026.11 or later, or [HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration) on earlier versions. If the redirect fails, add the repository by URL in Marketplace or use **HACS → ⋮ → Custom repositories**. Select **Integration** when asked for a category.
+Use [Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=arvol&category=integration) on Home Assistant 2026.11 or later, or [HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=arvol&category=integration) on earlier versions. If the redirect fails, add the repository by URL in Marketplace or use **HACS → ⋮ → Custom repositories**. Select **Integration** when asked for a category.
 
 ```text
-https://github.com/waychane/ha-house-control
+https://github.com/waychane/arvol
 ```
 <!-- ha-marketplace:exclude-end -->
 
-1. Install House Control. For a manual install, download a [release](https://github.com/waychane/ha-house-control/releases/latest) and copy the entire `house_control` folder from `custom_components/` into `/config/custom_components/`, including the shared JavaScript files under `frontend/`.
-2. **Restart Home Assistant.** Open [Settings → Devices & services → Add integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control) and search for **House Control 3D Floor Plan**.
-3. Refresh the browser or reopen the app. Sign in as an administrator to see **House Control** in the sidebar. The integration registers its own frontend resources. There is no separate card to install.
+1. Install Arvol. For a manual install, download a [release](https://github.com/waychane/arvol/releases/latest) and copy the entire `house_control` folder from `custom_components/` into `/config/custom_components/`, including the shared JavaScript files under `frontend/`.
+2. **Restart Home Assistant.** Open [Settings → Devices & services → Add integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control) and search for **Arvol**.
+3. Refresh the browser or reopen the app. Sign in as an administrator to see **Arvol** in the sidebar. The integration registers its own frontend resources. There is no separate card to install.
 
 ## Opening Studio
 
@@ -33,7 +33,7 @@ A link to a specific plan opens that plan. Otherwise Studio checks for a default
 
 From 3D, choose **… → My plans**. If any plans are saved, select **New plan** to return to the welcome screen. **Try demo** runs seven simulated lights locally. **Start with Southlight** creates a separate draft when you confirm its name and ID.
 
-**Import a plan** on the welcome screen accepts a House Control JSON or YAML file up to 2 MiB. Pick a new ID to keep existing plans intact. Importing from **inside the editor** can replace the current draft after confirmation. Export a copy first if you need both versions.
+**Import a plan** on the welcome screen accepts an Arvol JSON or YAML file up to 2 MiB. Pick a new ID to keep existing plans intact. Importing from **inside the editor** can replace the current draft after confirmation. Export a copy first if you need both versions.
 
 ## Modeling from an image
 
@@ -41,7 +41,7 @@ If you only want to compare your drawing with an existing model, open **Edit →
 
 To turn a drawing into a draft, use an AI client that can inspect images and call MCP tools.
 
-1. In **Settings → Devices & services**, add Home Assistant’s **Model Context Protocol Server**. Select **House Control 3D Floor Plan** in its LLM API settings.
+1. In **Settings → Devices & services**, add Home Assistant’s **Model Context Protocol Server**. Select **Arvol** in its LLM API settings.
 2. Connect the client to that server. Check that it can see `house_control__get_guide`. Creating or changing a draft requires an administrator account.
 3. In Studio, select **Create with AI → Copy Prompt**. Send the prompt and drawing to the client. Include a known wall length if the drawing has no measurements.
 4. Open **My plans → Setup progress** to review the draft. Check estimated dimensions and uncertain rooms before approving publication. Confirm light bindings in Studio.
@@ -60,7 +60,7 @@ The AI service you choose receives anything you send it. Its tools can read floo
 
 ![Preview a published plan and choose the target dashboard, view and appearance](screenshots/readme/dashboard-en.png)
 
-Select **Add to dashboard**, pick an editable dashboard and view, then set the initial angle and appearance. The preview in this dialog sends no device commands. Select **Add card → Open dashboard**. You can also use **Edit dashboard → Add card → House Control** in Home Assistant.
+Select **Add to dashboard**, pick an editable dashboard and view, then set the initial angle and appearance. The preview in this dialog sends no device commands. Select **Add card → Open dashboard**. You can also use **Edit dashboard → Add card → Arvol** in Home Assistant.
 
 - Use **Manage cards** to change a card or remove it while keeping the plan. Saving here makes a draft-preview card follow the published version.
 - Studio checks for an existing card on the selected dashboard. Edit nested cards or multiple matches in Home Assistant. For YAML dashboards and unsupported layouts, use **Manual setup → Copy YAML** and add the card to the appropriate view.
@@ -113,9 +113,11 @@ Open **My plans → …** to rename, duplicate, export or delete. Renaming keeps
 
 ## Updates and rollback
 
+Older releases display **House Control** or **House Control 3D Floor Plan**. Update the existing integration in place. Arvol keeps the `house_control` integration ID, `custom:ha-house-control` card type and `ha-house-control.js` resource. Your plans, bindings and dashboard YAML stay the same.
+
 Back up Home Assistant, then check **Settings → Updates** or HACS. Update the entire integration, restart Home Assistant and refresh the browser or reopen the app. To roll back, preserve any newer edits first, then restore the previous integration with its matching backup.
 
-To uninstall, remove **House Control 3D Floor Plan** in **Settings → Devices & services**. Uninstall House Control in Marketplace or HACS, or remove the manually installed folder. Restart Home Assistant.
+To uninstall, remove **Arvol** in **Settings → Devices & services**. Uninstall Arvol in Marketplace or HACS, or remove the manually installed folder. Restart Home Assistant.
 
 ## Local development
 

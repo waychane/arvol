@@ -100,7 +100,7 @@ function changeDashboard(config, request) {
   const settings = cardConfig(request);
   if (action === 'add') {
     if (found.length) throw Error('duplicate');
-    if (index === 0 && !next.views.length) next.views.push({ title: 'House Control', type: 'sections' });
+    if (index === 0 && !next.views.length) next.views.push({ title: 'Arvol', type: 'sections' });
     const view = next.views[index];
     const kind = layout(view);
     if (!kind || (kind === 'panel' && view.cards?.length)) throw Error('unsupported');

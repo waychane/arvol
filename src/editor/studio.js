@@ -242,8 +242,18 @@ export async function bootStudio() {
 
   // Event bindings
   let loadSeq = 0;
+  // Show the open document next to the Arvol Studio title without making it a sample.
+  const importedLabel = new Option('', '');
+  importedLabel.hidden = importedLabel.disabled = true;
+  function openDocument(plan) {
+    controller.setPlan(plan);
+    importedLabel.text = plan.name || plan.id;
+    if (!importedLabel.parentNode) sampleSel.add(importedLabel);
+    importedLabel.selected = true;
+  }
   sampleSel.onchange = () => {
     ++loadSeq;
+    importedLabel.remove();
     controller.setPlan(samplePlan(sampleSel.value, chinese));
   };
   floorSel.onchange = () => scene?.setFloor(floorSel.value);
@@ -275,8 +285,7 @@ export async function bootStudio() {
       const { plan, validation } = await readPlanFile(file);
       if (seq !== loadSeq) return;
       if (!validation.normalized) throw new Error(validation.errors[0]?.message || 'Invalid plan');
-      sampleSel.selectedIndex = -1;
-      controller.setPlan(plan);
+      openDocument(plan);
     } catch (err) {
       if (seq === loadSeq) alert(`导入失败 Import failed: ${err.message}`);
     }
@@ -290,8 +299,7 @@ export async function bootStudio() {
   window.__HOUSE_STUDIO__ = {
     loadPlan(plan) {
       ++loadSeq;
-      sampleSel.selectedIndex = -1;
-      controller.setPlan(plan);
+      openDocument(plan);
     },
     async loadSample(id) {
       if (!samples.some(s => s.id === id)) throw Error('Unknown sample: ' + id);

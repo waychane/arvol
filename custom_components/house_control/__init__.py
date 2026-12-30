@@ -1,8 +1,8 @@
-"""House Control 3D Floor Plan integration for Home Assistant.
+"""Arvol integration for Home Assistant.
 
 All-in-one integration providing:
 1. Auto-registered `<ha-house-control>` 3D Dashboard card + visual config editor.
-2. Admin sidebar panel (`House Control`) with live 3D Studio, draft/publish workflow,
+2. Admin sidebar panel (`Arvol`) with live 3D Studio, draft/publish workflow,
    lightweight correction, local floor-plan image underlay, revision restore, and
    one-click HA Area/Entity binding confirmation.
 3. Official Home Assistant LLM API (`house_control`) exposed to HA's built-in MCP Server
@@ -26,6 +26,7 @@ from .const import (
     DOMAIN,
     FRONTEND_FILE,
     FRONTEND_URL,
+    NAME,
     PANEL_FILE,
     PANEL_ICON,
     PANEL_TITLE,
@@ -48,7 +49,11 @@ def _bundle_version(bundle_path: Path) -> str:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up House Control from a config entry."""
+    """Set up Arvol from a config entry."""
+    # Migrate only the original default label, preserving any custom entry title.
+    if entry.title == "House Control 3D Floor Plan":
+        hass.config_entries.async_update_entry(entry, title=NAME)
+
     data = hass.data.setdefault(DOMAIN, {})
     store = HouseControlStore(hass)
     await store.async_load()
@@ -92,7 +97,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload House Control config entry cleanly."""
+    """Unload Arvol config entry cleanly."""
     data = hass.data.get(DOMAIN)
     if data:
         unreg = data.pop("unreg_llm", None)

@@ -7,6 +7,27 @@ const integration = 'custom_components/house_control/';
 const frontend = integration + 'frontend/';
 const entries = ['ha-house-control.js', 'ha-house-control-panel.js'];
 
+test('Arvol uses the new repository in HA and in both installation guides', () => {
+  const manifest = JSON.parse(read(integration + 'manifest.json'));
+  const repo = 'https://github.com/waychane/arvol';
+  assert.equal(manifest.name, 'Arvol');
+  assert.equal(manifest.domain, 'house_control');
+  assert.equal(manifest.documentation, repo);
+  assert.equal(manifest.issue_tracker, repo + '/issues');
+  assert.equal(JSON.parse(read('hacs.json')).name, manifest.name);
+  for (const file of ['README.md', 'README.zh-CN.md', 'docs/GUIDE.md', 'docs/GUIDE.zh-CN.md']) {
+    const doc = read(file);
+    for (const target of ['marketplace_repository', 'hacs_repository']) {
+      const install = doc.match(new RegExp('https://my\\.home-assistant\\.io/redirect/' + target + '/[^)]+'));
+      assert.ok(install, file + ': ' + target);
+      const params = new URL(install[0]).searchParams;
+      assert.equal(params.get('owner'), 'waychane');
+      assert.equal(params.get('repository'), 'arvol');
+      assert.equal(params.get('category'), 'integration');
+    }
+  }
+});
+
 test('package, integration and lockfile versions match', () => {
   const { version } = JSON.parse(read('package.json'));
   const lock = JSON.parse(read('package-lock.json'));
@@ -61,4 +82,6 @@ test('reloading versioned modules registers each HA element and card once', asyn
   }
   assert.deepEqual([...elements.keys()].sort(), ['ha-house-control', 'ha-house-control-editor', 'house-control-panel']);
   assert.equal(window.customCards.length, 1);
+  assert.equal(window.customCards[0].type, 'ha-house-control');
+  assert.equal(window.customCards[0].name, 'Arvol');
 });

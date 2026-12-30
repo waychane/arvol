@@ -1,6 +1,6 @@
 /**
  * Canonical constants, security limits, visual themes, materials, and parametric furniture catalog
- * for House Control AI-driven 3D floor plan modeling (schemaVersion 1.0).
+ * for Arvol AI-driven 3D floor plan modeling (schemaVersion 1.0).
  */
 
 export const SCHEMA_VERSION = '1.0';

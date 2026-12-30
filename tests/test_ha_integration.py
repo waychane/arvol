@@ -10,6 +10,7 @@ import sys
 import types
 import unittest
 from typing import Any
+from unittest.mock import Mock
 
 # Install lightweight mock homeassistant modules so tests run cleanly without full HA Core installed
 def _install_ha_mocks() -> None:
@@ -197,7 +198,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 import custom_components.house_control as hc_integration  # noqa: E402
-from custom_components.house_control import ai_tools, const, matching, preview, storage, validation, websocket  # noqa: E402
+from custom_components.house_control import ai_tools, config_flow, const, matching, preview, storage, validation, websocket  # noqa: E402
 from homeassistant.components import frontend as mock_frontend  # noqa: E402
 from homeassistant.components import panel_custom as mock_panel_custom  # noqa: E402
 from homeassistant.helpers import llm as mock_llm  # noqa: E402
@@ -641,12 +642,39 @@ class TestHouseControlHAIntegration(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_config_flow_uses_arvol_without_changing_technical_ids(self) -> None:
+        flow = config_flow.HouseControlConfigFlow()
+        flow._async_current_entries = lambda: []
+        flow.async_create_entry = lambda **kwargs: kwargs
+        self.assertEqual(asyncio.run(flow.async_step_user({})), {"title": "Arvol", "data": {}})
+        self.assertEqual(const.DOMAIN, "house_control")
+        self.assertEqual(const.STORAGE_KEY, "house_control.plans")
+        self.assertEqual(const.LLM_API_ID, "house_control")
+        self.assertEqual(const.PANEL_URL_PATH, "house-control")
+
+    def test_setup_entry_updates_only_the_old_default_title(self) -> None:
+        async def run() -> None:
+            for title in ("House Control 3D Floor Plan", "My home", "House Control", "Arvol"):
+                with self.subTest(title=title):
+                    hass = MockHass()
+                    update = Mock()
+                    hass.config_entries = types.SimpleNamespace(async_update_entry=update)
+                    entry = types.SimpleNamespace(title=title)
+                    await hc_integration.async_setup_entry(hass, entry)
+                    if title == "House Control 3D Floor Plan":
+                        update.assert_called_once_with(entry, title="Arvol")
+                    else:
+                        update.assert_not_called()
+                    await hc_integration.async_unload_entry(hass, entry)
+
+        asyncio.run(run())
+
     def test_setup_entry_registers_frontend_card_and_sidebar_panel_once(self) -> None:
         async def run() -> None:
             mock_frontend._urls.clear()
             mock_panel_custom._panels.clear()
             hass = MockHass()
-            entry = object()
+            entry = types.SimpleNamespace(title="Arvol")
 
             ok = await hc_integration.async_setup_entry(hass, entry)
             self.assertTrue(ok)
@@ -656,10 +684,12 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             self.assertTrue(mock_frontend._urls[0].startswith(f"{const.FRONTEND_URL}/{const.FRONTEND_FILE}?v="))
             self.assertEqual(len(mock_panel_custom._panels), 1)
             self.assertEqual(mock_panel_custom._panels[0]["webcomponent_name"], "house-control-panel")
+            self.assertEqual(mock_panel_custom._panels[0]["sidebar_title"], "Arvol")
             self.assertEqual(mock_panel_custom._panels[0]["frontend_url_path"], const.PANEL_URL_PATH)
             self.assertTrue(mock_panel_custom._panels[0]["require_admin"])
             self.assertTrue(mock_panel_custom._panels[0]["handle_safe_area"])
             self.assertIn(const.LLM_API_ID, mock_llm._registered)
+            self.assertEqual(mock_llm._registered[const.LLM_API_ID].name, "Arvol")
 
             # Unload & reload should not double-register static paths, extra JS URLs, or sidebar panel
             await hc_integration.async_unload_entry(hass, entry)

@@ -13,7 +13,7 @@ export function buildModelingGuide() {
     );
   }
 
-  return `# House Control AI 3D Floor Plan Modeling Guide (Schema v${SCHEMA_VERSION})
+  return `# Arvol AI 3D Floor Plan Modeling Guide (Schema v${SCHEMA_VERSION})
 
 ## Coordinate System & Units
 - **Units**: Strictly meters (\`"units": "m"\`).

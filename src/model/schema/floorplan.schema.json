@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/waychane/ha-house-control/schemas/floorplan-1.0.schema.json",
-  "title": "House Control 3D Floor Plan",
+  "$id": "https://raw.githubusercontent.com/waychane/arvol/main/src/model/schema/floorplan.schema.json",
+  "title": "Arvol 3D Floor Plan",
   "description": "Structured 3D residential floor plan format for AI-assisted modeling, validation, Three.js rendering, and Home Assistant integration. Units are meters; right-handed Y-up coordinate system (X=East, Z=South, Y=Up); rotation in degrees where 0 faces +Z (South), +90 faces +X (East), 180 faces -Z (North), -90 faces -X (West).",
   "type": "object",
   "required": ["schemaVersion", "id", "units", "floors"],

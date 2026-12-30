@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-House Control separates floor plan data and rendering from device access. The Lovelace card supports both schema 1.0 and the classic format. The HA panel and offline Studio use the newer renderer.
+Arvol separates floor plan data and rendering from device access. The Lovelace card supports both schema 1.0 and the classic format. The HA panel and offline Studio use the newer renderer.
 
 ```
 ┌───────────────────────────┐      ┌──────────────────────────────────┐
@@ -158,7 +158,7 @@ Run `npm ci` and `npm run build` to regenerate the frontend. HA loads two ES mod
 Studio and v1 dashboard cards adapt their visible lights to `src/switchboard.js` and `src/console.js`. Selecting a projected light changes the active control only. The shared light controller routes power and brightness actions through the HA adapter. Binding changes cancel in-progress adjustments. A saved plan without bindings shows no simulated switches.
 
 ### Official LLM API (`ai_tools.py` — 18 Tools)
-Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select **House Control 3D Floor Plan**, external MCP clients automatically enumerate and call:
+Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select **Arvol**, external MCP clients automatically enumerate and call:
 - **Discovery & Guides**: `house_control__get_guide`, `house_control__list_plans`, `house_control__get_plan`, `house_control__get_plan_summary`
 - **Draft Modeling & Validation**: `house_control__create_plan` *(admin)*, `house_control__validate_plan`, `house_control__repair_plan` *(admin)*, `house_control__save_draft` *(admin)*, `house_control__apply_operations` *(admin, atomic with `expand_room`, `clear_furniture`, `calibrate_scale`, etc.)*
 - **Visual SVG Feedback (`preview.py`, zero-dependency Python)**: `house_control__get_top_view`, `house_control__get_isometric_view`
@@ -193,7 +193,7 @@ Every mutation in `HouseControlStore` fires `house_control_plan_updated` (`{ pla
 
 ## 5. Privacy & Security Guarantees
 
-1. **Zero unsolicited cloud calls**: No commercial AI API keys required; floor plan images are never uploaded by House Control.
+1. **Zero unsolicited cloud calls**: No commercial AI API keys required; floor plan images are never uploaded by Arvol.
 2. **Draft-first workflow**: All AI edits land in `drafts`; publishing requires `confirm: true` and 0 validation errors.
 3. **Strict binding isolation**: `DeviceAnchor` inside floor plans is spatial metadata only. Embedded `link`, `tuya`, `stream`, and `bindings` fields are scrubbed on import. Real HA entity bindings live in separate storage and never auto-execute HA services.
 4. **Input hardening**: 2 MiB size limit, nesting depth limit (24), object count caps (`maxRooms=200`, `maxFurniture=1000`, `maxPolygonVertices=128`), prototype-pollution key scrubbing, and `js-yaml` `JSON_SCHEMA` safe parsing.

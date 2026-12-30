@@ -1,4 +1,4 @@
-"""Official Home Assistant LLM API / AI Tools for House Control (Full Path-A Parity).
+"""Official Home Assistant LLM API / AI Tools for Arvol (Full Path-A Parity).
 
 Registers `HouseControlLLMAPI` (`house_control`) via `llm.async_register_api` and implements
 Home Assistant 2026.8+ `async_get_tools` so Home Assistant's built-in official MCP Server
@@ -49,7 +49,7 @@ DRAFT_WRITE = _annotations(read_only=False, destructive=False, idempotent=False,
 PUBLISH_WRITE = _annotations(read_only=False, destructive=True, idempotent=False, open_world=False)
 
 API_PROMPT = (
-    "You can model, edit, validate, preview, and publish 3D residential floor plans in House Control "
+    "You can model, edit, validate, preview, and publish 3D residential floor plans in Arvol "
     "(schemaVersion 1.0, units='m', polygon rooms, auto-merged shared walls, openings, 34 furniture types). "
     "Always call house_control__get_guide first to read coordinate rules, furniture catalog, and this Home "
     "Assistant's real floors, areas, and entities. Write changes to drafts via house_control__create_plan, "
@@ -57,7 +57,7 @@ API_PROMPT = (
     "or house_control__save_draft (pass expected_revision from get_plan to replace an existing plan). Validate with house_control__validate_plan (or repair_plan), visually "
     "cross-check with house_control__get_top_view and house_control__get_isometric_view, list uncertain items, "
     "and ONLY call house_control__publish_plan(confirm=true) after explicit user confirmation. "
-    "Users can watch every edit live in Home Assistant's House Control sidebar Studio."
+    "Users can watch every edit live in Arvol Studio from the Home Assistant sidebar."
 )
 
 
@@ -75,9 +75,9 @@ def _store(hass: HomeAssistant) -> HouseControlStore:
 
 class GetGuideTool(llm.Tool):
     name = "house_control__get_guide"
-    title = "Get House Control modeling guide & HA context"
+    title = "Get Arvol modeling guide & HA context"
     annotations = READ_ONLY
-    description = "Returns the House Control 3D floor plan schema rules, supported furniture catalog, existing plans, and this Home Assistant's real floors, areas, and entities."
+    description = "Returns the Arvol 3D floor plan schema rules, supported furniture catalog, existing plans, and this Home Assistant's real floors, areas, and entities."
     parameters = vol.Schema({})
     integration = DOMAIN
 
@@ -112,7 +112,7 @@ class GetGuideTool(llm.Tool):
 
 class ListPlansTool(llm.Tool):
     name = "house_control__list_plans"
-    title = "List House Control floor plans"
+    title = "List Arvol floor plans"
     annotations = READ_ONLY
     description = "List all published and draft floor plans stored in Home Assistant."
     parameters = vol.Schema({})
@@ -124,7 +124,7 @@ class ListPlansTool(llm.Tool):
 
 class GetPlanTool(llm.Tool):
     name = "house_control__get_plan"
-    title = "Get a House Control floor plan"
+    title = "Get an Arvol floor plan"
     annotations = READ_ONLY
     description = "Return a stored floor plan JSON (draft if present, otherwise published)."
     parameters = vol.Schema(
@@ -266,7 +266,7 @@ class SaveDraftTool(llm.Tool):
     name = "house_control__save_draft"
     title = "Save a floor plan draft"
     annotations = DRAFT_WRITE
-    description = "Validate and save a full schemaVersion 1.0 floor plan JSON into the draft slot (admin only; pushes live update to HA Studio)."
+    description = "Validate and save a full schemaVersion 1.0 floor plan JSON into the draft slot (admin only; pushes live updates to Arvol Studio)."
     parameters = vol.Schema(
         {
             vol.Required("plan_id", description="Plan identifier"): str,
@@ -556,7 +556,7 @@ TOOLS: list[llm.Tool] = [
 
 @dataclass(kw_only=True)
 class HouseControlLLMAPI(llm.API):
-    """House Control official Home Assistant LLM API (also exposed by HA's built-in MCP Server)."""
+    """Arvol official Home Assistant LLM API (also exposed by HA's built-in MCP Server)."""
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         return llm.APIInstance(
@@ -582,5 +582,5 @@ def async_get_tools(hass: HomeAssistant, llm_context: llm.LLMContext, api_id: st
 
 @callback
 def async_register_llm_api(hass: HomeAssistant) -> Any:
-    """Register the House Control LLM API with Home Assistant."""
+    """Register the Arvol LLM API with Home Assistant."""
     return llm.async_register_api(hass, HouseControlLLMAPI(hass=hass, id=LLM_API_ID, name=LLM_API_NAME))

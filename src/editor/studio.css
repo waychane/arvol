@@ -160,6 +160,11 @@ select.ctrl, input.ctrl {
   min-width: 0;
 }
 
+#sampleSelect {
+  max-width: min(192px, 48vw);
+  text-overflow: ellipsis;
+}
+
 .room-bar {
   position: absolute;
   bottom: 14px;
