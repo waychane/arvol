@@ -241,3 +241,35 @@ test('a missing saved plan cannot fall back to the sample or to an earlier reque
   assert.equal(c.planError, 'not_found');
   assert.equal(commands.length, 0);
 });
+
+test('a deletion retires the old light controller and any pending refresh', async () => {
+  const { c, requests, subscriptions, commands } = setup();
+  requests[0].resolve(response);
+  await settle();
+  assert.ok(c._lights);
+  const notify = action => subscriptions[0].cb({ data: { action, plan_id: 'one' } });
+  notify('published');
+  notify('deleted');
+  requests[1].resolve(response);
+  await settle();
+  assert.equal(c.plan, null);
+  assert.equal(c._lights, null);
+  assert.equal(c.planError, 'not_found');
+  assert.equal(commands.length, 0);
+  notify('published');
+  requests[2].resolve(response);
+  await settle();
+  assert.ok(c._lights);
+  assert.equal(c.planError, null);
+  c.disconnectedCallback();
+});
+
+test('a previous white-model card or a white-model plan uses the daily theme', async () => {
+  const { c, requests } = setup();
+  c.setConfig({ plan_id: 'one', theme: 'architectural' });
+  assert.equal(c.themeName, 'natural');
+  requests.at(-1).resolve(response);
+  await settle();
+  assert.equal(c.themeName, 'natural');
+  c.disconnectedCallback();
+});

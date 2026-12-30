@@ -1,16 +1,21 @@
 # Test & Verification Report
 
-## 1. Automated Test Results
+## 1. v0.7.0 release checks
 
-All JavaScript, MCP End-to-End, and Python Home Assistant integration test suites pass with **0 failures**.
+Run `npm ci`, then `npm run build`, `npm run build:core` and `npm run test:all`. The release check used Node 26 and Python 3.12.
 
-| Suite | Command | Tests | Passed | Failed | Coverage |
-| --- | --- | ---: | ---: | ---: | --- |
-| Existing Lighting Regression | `node --test test/lighting.test.js` | 8 | 8 | 0 | Demo isolation, binding allow-list, no optimistic service calls, color/temp/brightness store, backward compatibility |
-| Model, Geometry, Security & HA Matching | `node --test test/model.test.js` | 12 | 12 | 0 | JSON Schema 2020-12, 30+ furniture catalog, self-intersecting/degenerate/overlapping polygons, duplicate IDs, orthogonal & diagonal shared walls, opening bounds/overlaps, furniture out-of-bounds, `repairFloorPlan`, all 7 natural-language local edit scenarios, atomic rollback/`dryRun`/`expectedRevision`, `CorrectionController` undo/redo & scale calibration, JSON/YAML round-trip + prototype-pollution/link scrubbing, legacy migration, bilingual CN/EN HA matching |
-| MCP E2E (Real `stdio` + Authenticated HTTP) | `node --test test/mcp.e2e.test.js` | 2 | 2 | 0 | Real `StdioClientTransport` spawning `node mcp/server.js`, enumerating all 42 tools & 4 resources, full lifecycle (`create_plan` → `apply_operations` → `add_door` → `add_window` → `add_furniture` → `validate_plan` → `get_top_view` → `get_isometric_view` → `update_room` expand + `rotate_furniture` → `undo_draft` → `publish_plan` confirmation gate → reload published plan → `suggest_entity_bindings` → `list_revisions` + `restore_revision`), plus HTTP 401 auth enforcement |
-| Python HA Custom Integration | `python3 -m unittest discover -s tests -v` | 2 | 2 | 0 | Pure-Python validation on all 3 benchmark residences, official HA `llm.API` registration, admin-only write enforcement, draft-first + explicit publish confirmation, bilingual HA registry matching |
-| Headless Chrome Three.js WebGL2 Verification | `node scripts/capture-screenshots.mjs` | 12 renders | 12 | 0 | `WebGL2 active: true`, `Console errors: NONE` across all 3 apartments (iso, top, mobile `390×844`), all 3 themes (`natural`, `architectural`, `night`), and classic `preview.html` regression |
+| Check | Result | Coverage |
+| --- | --- | --- |
+| Node test runner | 109 passed | Models, lighting, rendering, Studio, local MCP, dashboard changes, review state and card lifecycle |
+| Python integration tests | 17 passed | HA API fixtures, revision conflicts, permissions, storage, independent copies and deletion |
+| Browser flow | Passed | Built HA modules with the Python integration handlers, isolated storage, test registry and simulated Lovelace |
+| Desktop and mobile rendering | 12 captures | Three benchmark plans, three appearances and the classic card in Chromium with WebGL 2 |
+
+For the browser flow, make Playwright and its Chromium browser available, then run `node scripts/verify-flow.cjs` from the repo root. Set `PYTHON` to select a Python executable and `HC_SCREENSHOT_DIR` to save example screenshots. The test follows both Studio entry points, returns from the card to setup, checks that demo lights send no commands, and exercises draft creation, review, publication, card changes, library management, file import and a device-local default. See [first launch](screenshots/setup-welcome.png), [plans](screenshots/setup-library.png), [setup](screenshots/setup-guide.png) and [card preview](screenshots/setup-dashboard.png).
+
+For the independent render checks, use `npm run screenshots` with `CHROME_PATH` and optionally `HC_SCREENSHOT_DIR`. The three benchmark plans are loaded directly from JSON. Southlight is the only built-in example.
+
+A separate read-only check used the existing HA installation and the new frontend to load a published plan, review it in 3D and from above, list dashboards and preview the actual card. The release checks kept writes and device commands isolated. The test harness does not replace on-device checks of the Companion app, physical lighting or concurrent dashboard saves.
 
 ---
 
@@ -70,11 +75,11 @@ Per project verification honesty guidelines:
 
 ---
 
-## 5. Known Limitations & Recommended Next Steps (P2 Roadmap)
+## 5. Remaining validation and possible extensions
 
-1. **Physical Home Assistant Deployment Testing**: The custom integration (`custom_components/house_control`) is verified via Python unit tests against Home Assistant API contracts (`llm.API`, `Store`, `websocket_api`, registries), and should be smoke-tested on a live Home Assistant 2026.x instance with the built-in `mcp_server` integration.
+1. **On-device testing**. Verify a clean install and an upgrade in a dedicated HA environment before using production dashboards for write tests. Home Assistant saves a dashboard as a single document. The editor checks the document immediately before and after saving, but another writer could still save in between.
 2. **Headless WebGL PNG Export inside MCP**: Currently `get_top_view` and `get_isometric_view` return instant zero-dependency SVG previews (<5ms, Raspberry Pi friendly). Adding an optional PNG rasterization bridge using Chromium/Canvas when available would let vision models inspect full shaded Three.js renders directly inside MCP image blocks.
 3. **P2 Feature Extensions**:
    - Apple RoomPlan (`.usdz`/JSON) and CAD `.dxf` importers into `src/importers/`.
    - Additional live HA device controls in `<ha-house-control>` (climate, covers/blinds, media players, robot vacuum live map) beyond existing lighting control.
-   - Multi-device collaborative draft locking and live WebSocket push updates when an external MCP client modifies a draft.
+   - Multi-device collaborative locking in addition to revision checks and live WebSocket updates.

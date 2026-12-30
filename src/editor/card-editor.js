@@ -230,7 +230,6 @@ export class HouseControlCardEditor extends HTMLElement {
             <select id="hc-theme">
               <option value="">${this._tr('跟随户型设置', 'Follow plan default')}</option>
               <option value="natural">${this._tr('自然原木 (Natural)', 'Natural Oak')}</option>
-              <option value="architectural">${this._tr('纯白建筑 (Architectural)', 'Architectural White')}</option>
               <option value="night">${this._tr('简约夜间 (Night)', 'Minimal Night')}</option>
             </select>
           </div>
@@ -280,7 +279,7 @@ export class HouseControlCardEditor extends HTMLElement {
     const draftEl = root.querySelector('#hc-draft');
 
     titleEl.value = cfg.title || '';
-    themeEl.value = cfg.theme || '';
+    themeEl.value = cfg.theme === 'architectural' ? 'natural' : cfg.theme || '';
     viewEl.value = cfg.view_mode || 'isometric';
     langEl.value = cfg.language || '';
     lowqEl.checked = Boolean(cfg.low_quality);
@@ -321,7 +320,7 @@ export class HouseControlCardEditor extends HTMLElement {
     const fallback = this._config.plan ? this._tr('YAML 内联户型', 'Inline YAML plan')
       : hasBindings ? this._tr('经典公寓（已有绑定）', 'Classic Studio (linked)')
       : this._tr('经典公寓 · 六灯位', 'Classic Studio · Six lights');
-    planSel.add(new Option(fallback, ''));
+    if (this._config.plan || hasBindings || (!preview && !selectedPlanId)) planSel.add(new Option(fallback, ''));
     for (const p of plans) {
       const badge = p.hasPublished
         ? (p.hasDraft ? this._tr('（已发布 + 草稿）', ' (published + draft)') : this._tr('（已发布）', ' (published)'))

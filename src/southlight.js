@@ -1,7 +1,7 @@
 import southlight from '../examples/plans/southlight.json' with { type: 'json' };
 
 // Keep samples out of the core and brightness presets out of exported plans.
-// The card imports only this example, while the editors offer the full catalog.
+// Both editors and the card share one curated example.
 export const SAMPLE_ID = southlight.id;
 
 const englishLights = {

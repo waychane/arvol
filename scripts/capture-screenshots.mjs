@@ -5,16 +5,21 @@
  *  - Classic preview.html backward-compatibility check
  *
  * Uses built-in Node 22 WebSocket + Chrome DevTools Protocol + SwiftShader WebGL2.
+ * Override CHROME_PATH for another Chromium executable and HC_SCREENSHOT_DIR
+ * for an output directory outside the tracked documentation.
  */
 
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const OUT_DIR = join(ROOT, 'docs', 'screenshots');
+const OUT_DIR = resolve(process.env.HC_SCREENSHOT_DIR || join(ROOT, 'docs', 'screenshots'));
+const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+const BENCHMARKS = ['apt_50m2', 'apt_100m2', 'apt_160m2'];
 mkdirSync(OUT_DIR, { recursive: true });
 
 const MIME = {
@@ -49,10 +54,12 @@ function startStaticServer() {
   });
 }
 
-async function waitForDevTools(port, timeoutMs = 15000) {
+async function waitForDevTools(profile, timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
+      const port = Number(readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+      if (!Number.isInteger(port) || port <= 0) throw Error('Waiting for debug port');
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (res.ok) {
         const list = await res.json();
@@ -81,6 +88,10 @@ class CDPClient {
         const { resolve, reject } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(msg.error.message));
+        else if (msg.result?.exceptionDetails) {
+          const detail = msg.result.exceptionDetails;
+          reject(new Error(detail.exception?.description || detail.text));
+        }
         else resolve(msg.result);
       } else if (msg.method === 'Runtime.exceptionThrown') {
         this.consoleErrors.push(msg.params?.exceptionDetails?.text || 'Runtime exception');
@@ -117,10 +128,26 @@ async function snap(cdp, outPath, waitMs = 700) {
   console.log('Captured:', outPath);
 }
 
+// Benchmarks are test fixtures, not items in the Studio sample picker.
+async function loadBenchmark(cdp, id, theme = 'natural') {
+  const plan = JSON.parse(readFileSync(join(ROOT, 'examples', 'plans', id + '.json'), 'utf8'));
+  if (plan.id !== id) throw Error('Unexpected benchmark ID: ' + id);
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      const studio = window.__HOUSE_STUDIO__;
+      studio.loadPlan(${JSON.stringify(plan)});
+      if (!studio.getValidation().valid) throw Error('Invalid benchmark: ${id}');
+      studio.setTheme(${JSON.stringify(theme)});
+      studio.setView('isometric');
+      if (!studio.snapshot()) throw Error('Cannot render benchmark: ${id}');
+    })()`,
+  });
+}
+
 async function main() {
   const { server, baseUrl } = await startStaticServer();
-  const debugPort = 9231;
-  const chrome = spawn('/usr/bin/google-chrome', [
+  const profile = mkdtempSync(join(tmpdir(), 'house-control-chrome-'));
+  const chrome = spawn(CHROME, [
     '--headless=new',
     '--no-sandbox',
     '--disable-dev-shm-usage',
@@ -129,14 +156,20 @@ async function main() {
     '--enable-unsafe-swiftshader',
     '--enable-webgl',
     '--ignore-gpu-blocklist',
-    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${profile}`,
+    '--remote-debugging-port=0',
     '--window-size=1280,800',
     'about:blank',
   ], { stdio: 'ignore' });
 
+  const closed = new Promise(resolve => chrome.once('close', resolve));
   let cdp = null;
   try {
-    const wsUrl = await waitForDevTools(debugPort);
+    await new Promise((resolve, reject) => {
+      chrome.once('spawn', resolve);
+      chrome.once('error', reject);
+    });
+    const wsUrl = await waitForDevTools(profile);
     cdp = new CDPClient(wsUrl);
     await cdp.ready;
     await cdp.send('Page.enable');
@@ -144,7 +177,7 @@ async function main() {
 
     // Load studio.html ONCE and reuse the WebGL2 context cleanly across all plans, views, and themes
     await setViewport(cdp, 1280, 800, false);
-    await cdp.send('Page.navigate', { url: `${baseUrl}/studio.html?plan=apt_50m2&theme=natural&view=isometric` });
+    await cdp.send('Page.navigate', { url: `${baseUrl}/studio.html?theme=natural&view=isometric` });
     await new Promise((r) => setTimeout(r, 1500));
 
     // Verify WebGL2 is genuinely active
@@ -158,11 +191,8 @@ async function main() {
     console.log('WebGL2 active: true');
 
     // 1. Desktop 1280x800 shots (all 3 plans iso + top, plus Architectural & Night themes)
-    for (const id of ['apt_50m2', 'apt_100m2', 'apt_160m2']) {
-      await cdp.send('Runtime.evaluate', {
-        expression: `window.__HOUSE_STUDIO__.loadSample('${id}').then(() => { window.__HOUSE_STUDIO__.setTheme('natural'); window.__HOUSE_STUDIO__.setView('isometric'); window.__HOUSE_STUDIO__.snapshot(); })`,
-        awaitPromise: true,
-      });
+    for (const id of BENCHMARKS) {
+      await loadBenchmark(cdp, id);
       await snap(cdp, join(OUT_DIR, `${id}_iso.png`), 750);
 
       await cdp.send('Runtime.evaluate', {
@@ -172,10 +202,7 @@ async function main() {
     }
 
     // Theme comparisons on 100m2
-    await cdp.send('Runtime.evaluate', {
-      expression: `window.__HOUSE_STUDIO__.loadSample('apt_100m2').then(() => { window.__HOUSE_STUDIO__.setTheme('architectural'); window.__HOUSE_STUDIO__.setView('isometric'); window.__HOUSE_STUDIO__.snapshot(); })`,
-      awaitPromise: true,
-    });
+    await loadBenchmark(cdp, 'apt_100m2', 'architectural');
     await snap(cdp, join(OUT_DIR, 'theme_architectural.png'), 750);
 
     await cdp.send('Runtime.evaluate', {
@@ -185,11 +212,8 @@ async function main() {
 
     // 2. Mobile 390x844 responsive shots for all 3 plans
     await setViewport(cdp, 390, 844, true);
-    for (const id of ['apt_50m2', 'apt_100m2', 'apt_160m2']) {
-      await cdp.send('Runtime.evaluate', {
-        expression: `window.__HOUSE_STUDIO__.loadSample('${id}').then(() => { window.__HOUSE_STUDIO__.setTheme('natural'); window.__HOUSE_STUDIO__.setView('isometric'); window.__HOUSE_STUDIO__.snapshot(); })`,
-        awaitPromise: true,
-      });
+    for (const id of BENCHMARKS) {
+      await loadBenchmark(cdp, id);
       await snap(cdp, join(OUT_DIR, `${id}_mobile.png`), 750);
     }
 
@@ -205,6 +229,8 @@ async function main() {
     cdp?.close();
     chrome.kill('SIGTERM');
     server.close();
+    await closed;
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 

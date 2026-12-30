@@ -8,6 +8,8 @@ import { glyph } from './icons.js';
 import './editor/card-editor.js';
 import css from './card.css';
 
+const dailyTheme = theme => theme === 'architectural' ? 'natural' : theme;
+
 const studioNames = {
   'main.ceiling': ['主灯', 'Pendant'], 'main.bed': ['床头灯', 'Bedside'],
   'main.desk': ['书桌灯', 'Desk'], 'main.shelf': ['书架灯带', 'Shelf'],
@@ -35,7 +37,7 @@ class HouseControl extends HTMLElement {
     this.plan = prepared;
     this.titleText = config.title;
     this.configLanguage = config.language;
-    this.themeName = config.theme || prepared?.model.v1?.theme || 'night';
+    this.themeName = dailyTheme(config.theme || prepared?.model.v1?.theme || 'night');
     this.lowQuality = Boolean(config.low_quality);
     this.viewMode = config.view_mode || 'isometric';
     this.showDraft = config.show_draft === true;
@@ -138,7 +140,7 @@ class HouseControl extends HTMLElement {
       this.plan = prepared;
       this.planError = null;
       this.loadedPlanSource = source;
-      this.themeName = this.rawConfig.theme || prepared.model.v1?.theme || 'natural';
+      this.themeName = dailyTheme(this.rawConfig.theme || prepared.model.v1?.theme || 'natural');
       this._bindLights();
       this.start();
     } catch (err) {
@@ -175,6 +177,15 @@ class HouseControl extends HTMLElement {
       const data = ev?.data || {};
       if (data.plan_id && data.plan_id !== this.planId) return;
       const action = data.action || 'updated';
+      if (action === 'deleted' && data.plan_id === this.planId) {
+        this._planRequest = null;
+        this.stop();
+        this._lights?.dispose();
+        this.plan = this.store = this._lights = this.loadedPlanSource = null;
+        this.planError = 'not_found';
+        this._renderPlanStatus();
+        return;
+      }
       if (this.showDraft || this.loadedPlanSource === 'draft' || ['published', 'bindings_saved', 'updated'].includes(action)) {
         this._loadPlanFromHA();
       }
@@ -368,9 +379,9 @@ class HouseControl extends HTMLElement {
     }
   }
 
-  _openEditor() {
+  _openEditor(mode = 'edit') {
     if (!this.planId || !this.home?.user?.is_admin) return;
-    const url = `/house-control?plan_id=${encodeURIComponent(this.planId)}&mode=edit`;
+    const url = `/house-control?plan_id=${encodeURIComponent(this.planId)}&mode=${mode}`;
     window.history.pushState(null, '', url);
     window.dispatchEvent(new Event('location-changed'));
   }
@@ -400,6 +411,7 @@ class HouseControl extends HTMLElement {
       onRoom: id => this.selectRoom(id),
       onExpand: expand,
       onEdit: () => this._openEditor(),
+      onGuide: () => this._openEditor('guide'),
       onReset: () => { this.selectRoom(null); this.world?.resetView(); },
       onZoom: factor => this.world?.zoomBy(factor),
       onTheme: theme => {
@@ -470,7 +482,7 @@ class HouseControl extends HTMLElement {
       planId: this.planId || model.v1.id, title: this.titleText || model.name,
       status: !links.size && !demo && !this.plan.hasStaleBindings
         ? this.tr('尚未绑定灯光', 'No lights linked') : this._lightStatus(lights),
-      hint, theme: this.themeName, view: this.viewMode, canEdit: this.canEdit, expanded: this.expanded,
+      hint, theme: this.themeName, view: this.viewMode, canEdit: this.canEdit, saved: this.canEdit, expanded: this.expanded,
       floors: model.levels, floorId: this.level,
       rooms: model.rooms.filter(room => room.level === this.level), roomId: this.selectedRoom,
       lights,

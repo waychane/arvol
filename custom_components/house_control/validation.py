@@ -109,6 +109,19 @@ def polygon_area(poly: list[list[float]]) -> float:
     return abs(signed_polygon_area(poly))
 
 
+def plan_area(plan: dict[str, Any]) -> float | None:
+    """Sum room footprints without re-running full geometry validation on every list call."""
+    total = 0.0
+    for floor in plan.get("floors", []):
+        for room in floor.get("rooms", []):
+            poly = room.get("polygon")
+            # Drafts with incomplete coordinates remain editable in the library.
+            if not isinstance(poly, list) or len(poly) < 3 or not all(_is_point2d(p) for p in poly):
+                return None
+            total += polygon_area(poly)
+    return round(total, 2)
+
+
 def polygon_bounds(poly: list[list[float]]) -> tuple[float, float, float, float]:
     xs = [p[0] for p in poly]
     zs = [p[1] for p in poly]

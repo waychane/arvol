@@ -23,14 +23,20 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .validation import sanitize_plan, validate_plan
+from .validation import plan_area, sanitize_plan, validate_plan
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 
 
 def _assert_safe_id(value: str, label: str = "plan_id") -> None:
-    if not isinstance(value, str) or not SAFE_ID_RE.match(value) or ".." in value:
+    if not isinstance(value, str) or not SAFE_ID_RE.fullmatch(value) or ".." in value:
         raise ValueError(f"Invalid {label}: {value!r}")
+
+
+def _plan_name(value: str) -> str:
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 120:
+        raise ValueError("Plan name must contain 1 to 120 characters.")
+    return value.strip()
 
 
 class RevisionConflict(ValueError):
@@ -63,12 +69,14 @@ class HouseControlStore:
             "revisions": {},
             "undo": {},
             "bindings": {},
+            # Keep only a version counter so stale writes cannot match a recreated ID.
+            "deletedRevisions": {},
         }
 
     async def async_load(self) -> None:
         loaded = await self._store.async_load()
         if isinstance(loaded, dict):
-            for key in ("published", "drafts", "revisions", "undo", "bindings"):
+            for key in self._data:
                 if isinstance(loaded.get(key), dict):
                     self._data[key] = loaded[key]
 
@@ -97,6 +105,19 @@ class HouseControlStore:
                 data[key][plan_id] = data[key][plan_id].copy()
         return data
 
+    def _checked_plan(self, plan_id: str, expected_revision: int) -> dict[str, Any]:
+        """Resolve the exact library snapshot being acted on, inside the write lock."""
+        _assert_safe_id(plan_id)
+        current = self._data["drafts"].get(plan_id) or self._data["published"].get(plan_id)
+        if (
+            not current
+            or type(expected_revision) is not int
+            or expected_revision < 1
+            or expected_revision != _revision(current)
+        ):
+            raise RevisionConflict("The plan changed or was removed. Reload the library and try again.")
+        return current
+
     async def _async_persist(self, data: dict[str, Any], plan_id: str, action: str) -> None:
         # Failed writes must not be visible to readers or announced as updates.
         await self._store.async_save(data)
@@ -115,16 +136,25 @@ class HouseControlStore:
             pub = self._data["published"].get(pid)
             draft = self._data["drafts"].get(pid)
             active = draft or pub or {}
+            metadata = active.get("metadata") or {}
+            _, lights = _binding_ids(active)
+            bound = self._data["bindings"].get(pid, {}).get("entityBindings", {})
             result.append(
                 {
                     "id": pid,
                     "name": active.get("name", pid),
+                    "publishedName": pub.get("name", pid) if pub else None,
                     "hasPublished": pub is not None,
                     "hasDraft": draft is not None,
                     "publishedRevision": (pub.get("metadata") or {}).get("revision") if pub else None,
                     "draftRevision": (draft.get("metadata") or {}).get("revision") if draft else None,
                     "floorCount": len(active.get("floors") or []),
-                    "updatedAt": (active.get("metadata") or {}).get("updatedAt"),
+                    "roomCount": sum(len(f.get("rooms", [])) for f in active.get("floors", [])),
+                    "totalAreaM2": plan_area(active),
+                    "estimatedDimensions": bool(metadata.get("estimatedDimensions")),
+                    "lightCount": len(lights),
+                    "boundLightCount": len(lights.intersection(bound)),
+                    "updatedAt": metadata.get("updatedAt"),
                 }
             )
         return result
@@ -201,6 +231,12 @@ class HouseControlStore:
     ) -> dict[str, Any]:
         async with self._lock:
             data = self._begin(plan_id, expected_revision)
+            # A discarded draft can leave restorable history. Never attach a
+            # freshly imported model to that draft's existing HA devices.
+            if expected_revision == 0:
+                previous = data["bindings"].get(plan_id, {})
+                if previous.get("areaBindings") or previous.get("entityBindings"):
+                    raise RevisionConflict("That ID still has saved bindings. Choose a different ID.")
             plan = sanitize_plan(raw_plan)
             if not isinstance(plan, dict) or not isinstance(plan.get("metadata", {}), dict):
                 raise ValueError("Floor plan and metadata must be objects.")
@@ -213,12 +249,65 @@ class HouseControlStore:
             }), None)
             if invalid:
                 raise ValueError(f"{invalid['path']}: {invalid['message']}")
-            prev = data["drafts"].get(plan_id) or data["published"].get(plan_id)
-            if prev is not None:
-                stack = data["undo"].setdefault(plan_id, [])
-                stack.append(prev)
-                del stack[:-MAX_UNDO_PER_PLAN]
-            return await self._save_snapshot(data, plan_id, plan, reason, "draft_saved")
+            return await self._save_edit(data, plan_id, plan, reason)
+
+    async def _save_edit(
+        self, data: dict[str, Any], plan_id: str, plan: dict[str, Any], reason: str,
+    ) -> dict[str, Any]:
+        prev = data["drafts"].get(plan_id) or data["published"].get(plan_id)
+        if prev is not None:
+            stack = data["undo"].setdefault(plan_id, [])
+            stack.append(prev)
+            del stack[:-MAX_UNDO_PER_PLAN]
+        return await self._save_snapshot(data, plan_id, plan, reason, "draft_saved")
+
+    async def async_rename_plan(
+        self, plan_id: str, name: str, *, expected_revision: int,
+    ) -> dict[str, Any]:
+        """Stage a new name without changing the ID or the published snapshot."""
+        async with self._lock:
+            plan = deepcopy(self._checked_plan(plan_id, expected_revision))
+            plan["name"] = _plan_name(name)
+            return await self._save_edit(self._begin(plan_id), plan_id, plan, "rename")
+
+    async def async_duplicate_plan(
+        self, plan_id: str, new_plan_id: str, name: str, *, expected_revision: int,
+    ) -> dict[str, Any]:
+        """Make an independent draft from the visible revision, without HA links."""
+        async with self._lock:
+            current = self._checked_plan(plan_id, expected_revision)
+            data = self._begin(new_plan_id, expected_revision=0)
+            # Discarded drafts can still own restorable history or live bindings.
+            if any(new_plan_id in data[key] for key in ("revisions", "undo", "bindings")):
+                raise RevisionConflict("The destination ID has existing history. Choose a different ID.")
+            plan = deepcopy(current)
+            plan["id"] = new_plan_id
+            plan["name"] = _plan_name(name)
+            plan["metadata"]["createdAt"] = datetime.now(timezone.utc).isoformat()
+            for floor in plan["floors"]:
+                floor.pop("haFloorId", None)
+                for room in floor.get("rooms", []):
+                    room.pop("haAreaId", None)
+            return await self._save_edit(data, new_plan_id, plan, "duplicate")
+
+    async def async_delete_plan(
+        self, plan_id: str, *, expected_revision: int, confirm: bool = False,
+    ) -> dict[str, Any]:
+        """Remove all snapshots and mappings in one persisted commit."""
+        if confirm is not True:
+            raise ValueError("Deleting a plan requires explicit confirmation (confirm=true).")
+        async with self._lock:
+            self._checked_plan(plan_id, expected_revision)
+            data = self._begin(plan_id)
+            # A discarded draft may have had a higher revision than the published plan.
+            data["deletedRevisions"][plan_id] = max(
+                expected_revision,
+                max((_revision(r["plan"]) for r in data["revisions"].get(plan_id, [])), default=0),
+            )
+            for key in ("drafts", "published", "revisions", "undo", "bindings"):
+                data[key].pop(plan_id, None)
+            await self._async_persist(data, plan_id, "deleted")
+            return {"deleted": True, "planId": plan_id}
 
     async def _save_snapshot(
         self, data: dict[str, Any], plan_id: str, plan: dict[str, Any], reason: str, action: str,
@@ -228,7 +317,7 @@ class HouseControlStore:
         latest = max((_revision(r["plan"]) for r in history), default=0)
         meta = plan.setdefault("metadata", {})
         # Imported metadata belongs to its source, never to this store's sequence.
-        meta["revision"] = max(latest, _revision(prev)) + 1
+        meta["revision"] = max(latest, _revision(prev), data["deletedRevisions"].pop(plan_id, 0)) + 1
         meta["updatedAt"] = datetime.now(timezone.utc).isoformat()
         data["drafts"][plan_id] = plan
         rev_id = self._record_revision(data, plan_id, plan, reason)

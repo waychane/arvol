@@ -129,6 +129,9 @@
 @container hc (min-width:688px) and (max-width:960px) {
   #hc-switchboard .hc-rooms:has(button:nth-child(8)) button{min-width:48px;padding-inline:7px}
 }
+@container hc (height > 285px) {
+  #hc-switchboard .hc-lights-only{display:none}
+}
 @container hc (max-height:285px) {
   #hc-switchboard .hc-product{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
   #hc-switchboard .hc-product .hc-control{display:contents}

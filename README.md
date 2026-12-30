@@ -14,7 +14,7 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 
 <img src="docs/screenshots/controls.png" width="900" alt="Apartment example with 3D light markers, room navigation and a brightness dial">
 
-[Architectural Theme](docs/screenshots/theme_architectural.png) · [Night Theme](docs/screenshots/theme_night.png) · [160㎡ Irregular Residence](docs/screenshots/apt_160m2_iso.png) · [Mobile View](docs/screenshots/controls-mobile.png) · [Classic Lighting Card](docs/screenshots/classic_preview.png) · [Credits & Notices](THIRD_PARTY_NOTICES.md)
+[White model for review](docs/screenshots/theme_architectural.png) · [Night Theme](docs/screenshots/theme_night.png) · [160㎡ Irregular Residence](docs/screenshots/apt_160m2_iso.png) · [Mobile View](docs/screenshots/controls-mobile.png) · [Classic Lighting Card](docs/screenshots/classic_preview.png) · [Credits & Notices](THIRD_PARTY_NOTICES.md)
 
 ---
 
@@ -29,7 +29,9 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 
 ## Quick start
 
-### Step 1: Install House Control (All-in-One Integration)
+[First launch](docs/screenshots/setup-welcome.png) · [My plans](docs/screenshots/setup-library.png) · [Setup progress](docs/screenshots/setup-guide.png) · [Dashboard card](docs/screenshots/setup-dashboard.png)
+
+### Step 1 — Install House Control
 
 <!-- ha-marketplace:exclude-start -->
 1. Click the Marketplace button at the top of this page (or [open House Control in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration) on earlier HA versions), or manually add `https://github.com/waychane/ha-house-control` with category **Integration**.
@@ -38,28 +40,43 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 3. Go to **[Settings → Devices & services → Add integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)** and add **House Control 3D Floor Plan**.
 4. Reload your browser — **House Control** now appears in your Home Assistant sidebar (admin-only 3D Studio).
 
-### Step 2: Enable Home Assistant's Built-in MCP Server
+### Step 2 — Create a draft or try the controls
 
-1. Go to **Settings → Devices & services → Add integration** and add Home Assistant's official **Model Context Protocol Server** (`mcp_server`).
-2. Select **House Control 3D Floor Plan** in your MCP Server (or Assist agent) LLM API settings.
-3. Connect your vision-capable MCP client (Claude Desktop, Cursor, Codex, etc.) to your Home Assistant MCP Server endpoint.
+Open **House Control** in the sidebar. If you already have plans, choose **My plans → New plan**. **Try demo** opens [Southlight](examples/plans/southlight.json), a fictional 72 m² home with seven simulated lights. Trying it saves no plan and sends no device commands.
 
-### Step 3: Send a Floor Plan Image to AI & Watch It Build Live
+Choose how to create your own plan.
 
-1. Open **House Control** in the sidebar. Choose **… → Edit floor plan**, then **Copy AI Prompt**. On narrow screens, open **…** again in the editor toolbar.
-2. Paste the prompt into your AI client along with your residential floor plan image.
-3. The AI calls `house_control__*` tools to draft, validate, inspect 2D/3D SVG previews, and refine the model — while your **HA sidebar 3D Studio refreshes live on every step**.
-4. Refine naturally in chat (e.g. *"expand the master bedroom 30cm to the right"*, *"change the balcony opening to a floor-to-ceiling sliding door"*, *"rotate the sofa 90° and switch all floors to light oak"*), or fine-tune furniture and scale directly in the sidebar. Click **Publish** when satisfied.
+- **Start with Southlight** copies the layout and light positions into a new draft. Give it a name and a unique ID, such as `my_home`.
+- **Import a plan** opens a House Control JSON or YAML file. Pick a new ID to keep other plans intact.
+- **Create with AI** gives you a modeling prompt. For this path only, add Home Assistant’s **Model Context Protocol Server** under **Settings → Devices & services**, enable the **House Control 3D Floor Plan** LLM API, and connect a vision-capable MCP client. Send the prompt and drawing to that client. It can call `house_control__*` tools to build and validate a draft. Follow the draft in Studio.
 
-### Step 4: Bind HA Lights & Add the Dashboard Card Visually
+### Step 3 — Review the model, link lights and publish
 
-1. In Studio, choose **… → Edit floor plan**, open the **Bindings** tab, click **Suggest HA Bindings**, review the matched rooms and lights, and click **Save Bindings**.
-2. On any Home Assistant dashboard, click **Edit Dashboard → Add Card → House Control**.
-3. Pick your published floor plan and preferred theme in the visual editor — no YAML needed!
+Open **Setup progress** in **My plans** to resume a saved draft. Studio remembers review and skip choices for this revision in your browser. A new draft revision needs a fresh review.
+
+1. Select **Start review**. Check the rooms and openings from above, then rotate the model to check the furniture and proportions. **White model** is available during review and editing only. In **Edit**, you can overlay a local drawing or adjust scale. Confirm the review when the current revision looks right.
+2. Choose **Link lights → Suggest Matches**, review each HA area and light, then **Confirm & Save**. Bindings are stored separately and can affect live controls immediately. Choose **Skip for now** to publish the model without linking any lights.
+3. Select **Publish** and confirm. Cards displaying this plan’s published version will pick up the update. Publishing a plan does not add a dashboard card.
+
+### Step 4 — Add the published plan to a dashboard
+
+1. Choose **Add to dashboard** from Setup. Select an editable dashboard and view, choose 3D or top view and Natural or Night, then check the preview. This preview cannot send device commands.
+2. Choose **Add card → Open dashboard**. Use **Manage cards** later to change display settings or remove the card without deleting the plan. Studio checks the selected dashboard for the same plan before adding another card. Saving changes here switches a draft-preview card to the published version.
+3. Direct saves require an administrator and a supported Home Assistant storage dashboard. For a YAML dashboard or unsupported layout, use **Manual setup → Copy YAML** in the appropriate dashboard configuration. Edit nested cards or multiple matches in Home Assistant. Avoid simultaneous edits to the same dashboard. HA saves the whole configuration, so if verification fails, check the dashboard and reload before trying again.
+
+You can also use **Edit dashboard → Add card → House Control** in HA and select a published plan in the visual editor.
+
+### Manage plans
+
+**My plans** shows thumbnails, publication status and linked light counts. The **…** menu lets you set a default for your HA account in this browser, rename a plan, duplicate it as an unlinked draft or export a draft or published version without light bindings. Renaming keeps the ID and takes effect on published cards when you publish again.
+
+**Deleting a plan permanently removes its draft, published version, history and bindings.** Remove or reconfigure the dashboard cards that reference it first. Deleting the plan leaves those cards in place.
 
 ---
 
 ## Online Upgrade & Uninstall
+
+In v0.7.0, existing cards configured with `theme: architectural` use Natural for everyday controls. Their stored YAML does not need to change.
 
 ### Update and rollback
 **Before upgrading a dashboard with a draft-only plan**, enable **Show unpublished draft** in the card editor (`show_draft: true`) or publish the plan in Studio. Cards with a `plan_id` load only the published version by default. Preview uses the draft when one exists. A failed request never switches to a draft or the demo. If the card reports **No valid bindings**, check the light anchors for that version in Studio.
@@ -81,7 +98,7 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 <summary>Advanced / Developer Mode: Offline Studio, YAML Config & Standalone Node MCP Server</summary>
 
 ### Manual YAML Card Config
-Cards added through the visual picker start with [Southlight](examples/plans/southlight.json), a fictional 72 m² home. Its seven lights run locally. Adjusting them sends no commands to Home Assistant. An empty Studio opens the same preview. Creating a draft from the template copies the floor plan and light positions without the simulated brightness values.
+To try the Southlight demo without linking real lights, use this configuration.
 
 ```yaml
 type: custom:ha-house-control
@@ -96,7 +113,7 @@ To display a saved plan, use the following configuration.
 type: custom:ha-house-control
 plan_id: my_home        # loads saved plan from House Control integration
 title: My Home          # optional title override
-theme: natural          # natural | architectural | night
+theme: natural          # natural | night
 view_mode: isometric    # isometric | top
 low_quality: false      # set true for older tablets / low-power devices
 show_draft: false       # set true to preview unpublished drafts on the card
@@ -111,7 +128,7 @@ npm run test:all
 python3 -m http.server 8080
 ```
 
-Open `http://localhost:8080/studio.html` for the offline Studio. It bundles Southlight and the 50, 100 and 160 m² examples. Open `http://localhost:8080/preview.html` for the Southlight card or `http://localhost:8080/preview.html?classic=1` for the classic card.
+Open `http://localhost:8080/studio.html` for the offline Studio. It includes Southlight. To inspect a 50, 100 or 160 m² benchmark, import a file from [examples/plans/](examples/plans/). Open `http://localhost:8080/preview.html` for the Southlight card or `http://localhost:8080/preview.html?classic=1` for the classic card.
 
 For a host-independent build, run `npm run build:core` and `npm run test:core`. Use `build/core/index.js` for floor plan data or `build/core/web.js` for data plus 3D rendering and controls. Both are self-contained ES modules. See [engine entry points](docs/ARCHITECTURE.md#engine-entry-points).
 

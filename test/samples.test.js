@@ -28,7 +28,7 @@ test('Southlight is a complete, standalone 72 m² example in both languages', ()
 });
 
 test('templates are independent copies and invalid IDs never silently load a different plan', () => {
-  assert.deepEqual(samples.map(s => s.id), ['southlight', 'apt_50m2', 'apt_100m2', 'apt_160m2']);
+  assert.deepEqual(samples.map(s => s.id), ['southlight']);
   for (const { id } of samples) {
     const plan = samplePlan(id, true);
     assert.equal(plan.id, id);

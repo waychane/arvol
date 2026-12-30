@@ -39,6 +39,9 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list_plans)
     websocket_api.async_register_command(hass, ws_get_plan)
     websocket_api.async_register_command(hass, ws_create_plan)
+    websocket_api.async_register_command(hass, ws_rename_plan)
+    websocket_api.async_register_command(hass, ws_duplicate_plan)
+    websocket_api.async_register_command(hass, ws_delete_plan)
     websocket_api.async_register_command(hass, ws_save_draft)
     websocket_api.async_register_command(hass, ws_discard_draft)
     websocket_api.async_register_command(hass, ws_undo_draft)
@@ -104,6 +107,61 @@ async def ws_create_plan(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_result(msg["id"], res)
     except ValueError as err:
         connection.send_error(msg["id"], "create_failed", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/plans/rename",
+        vol.Required("plan_id"): str,
+        vol.Required("name"): str,
+        vol.Required("expected_revision"): int,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_write_errors
+async def ws_rename_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    saved = await _store(hass).async_rename_plan(
+        msg["plan_id"], msg["name"], expected_revision=msg["expected_revision"]
+    )
+    connection.send_result(msg["id"], saved)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/plans/duplicate",
+        vol.Required("plan_id"): str,
+        vol.Required("new_plan_id"): str,
+        vol.Required("name"): str,
+        vol.Required("expected_revision"): int,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_write_errors
+async def ws_duplicate_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    saved = await _store(hass).async_duplicate_plan(
+        msg["plan_id"], msg["new_plan_id"], msg["name"], expected_revision=msg["expected_revision"]
+    )
+    connection.send_result(msg["id"], saved)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/plans/delete",
+        vol.Required("plan_id"): str,
+        vol.Required("confirm"): bool,
+        vol.Required("expected_revision"): int,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_write_errors
+async def ws_delete_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    result = await _store(hass).async_delete_plan(
+        msg["plan_id"], confirm=msg["confirm"], expected_revision=msg["expected_revision"]
+    )
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(

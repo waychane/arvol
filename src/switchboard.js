@@ -70,7 +70,9 @@ export function createSwitchboard(container, actions) {
           </div>
           <div class="hc-options" hidden>
             <button type="button" class="hc-edit">${icon('edit')}${tr('编辑户型', 'Edit floor plan')}</button>
-            <button type="button" class="hc-white">${icon('cube')}${tr('纯白外观', 'White theme')}</button>
+            <button type="button" class="hc-library-btn">${icon('home')}${tr('我的户型', 'My plans')}</button>
+            <button type="button" class="hc-progress">${tr('配置进度', 'Setup')}</button>
+            <button type="button" class="hc-template">${tr('以南窗为模板', 'Use Southlight')}</button>
             <button type="button" class="hc-show-lights">${tr('全部灯光', 'All lights')}</button>
             <button type="button" class="hc-rail"></button>
           </div>
@@ -173,7 +175,9 @@ export function createSwitchboard(container, actions) {
     more.focus();
     controls.showList(more);
   };
-  q('.hc-white').onclick = () => actions.onTheme(state.theme === 'architectural' ? 'natural' : 'architectural');
+  q('.hc-library-btn').onclick = () => actions.onLibrary?.();
+  q('.hc-progress').onclick = () => actions.onGuide?.();
+  q('.hc-template').onclick = () => actions.onTemplate?.();
   q('.hc-rail').onclick = () => actions.onRail?.();
   q('.hc-north').onclick = () => actions.onReset();
   q('.hc-in').onclick = () => actions.onZoom(1.2);
@@ -300,7 +304,11 @@ export function createSwitchboard(container, actions) {
     q('.hc-edit').hidden = !state.canEdit;
     q('.hc-rail').hidden = !actions.onRail;
     q('.hc-rail').textContent = state.safeCanvas ? tr('切换到全宽画布', 'Use full width') : tr('切换到安全区画布', 'Use inset canvas');
-    q('.hc-white').setAttribute('aria-pressed', String(state.theme === 'architectural'));
+    q('.hc-library-btn').hidden = !actions.onLibrary;
+    q('.hc-progress').hidden = !actions.onGuide || !state.saved;
+    q('.hc-template').hidden = !actions.onTemplate || state.saved;
+    more.classList.toggle('hc-lights-only', !actions.onLibrary && !state.canEdit);
+    more.hidden = !actions.onLibrary && !state.canEdit && !state.lights.length;
     q('.hc-theme').innerHTML = icon(dark ? 'day' : 'moon');
     label(q('.hc-theme'), dark ? tr('浅色外观', 'Light theme') : tr('深色外观', 'Dark theme'));
     for (const el of root.querySelectorAll('[data-view]')) el.setAttribute('aria-pressed', String(state.view === el.dataset.view));
