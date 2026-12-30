@@ -75,7 +75,7 @@ test('library displays safe server summaries and separates defaults by user',()=
   assert.ok(root.innerHTML.indexOf('data-plan="second"')<root.innerHTML.indexOf('data-plan="first"'));
   assert.doesNotMatch(root.innerHTML,/<img src=x/);
   assert.match(root.innerHTML,/≈ 72 m²/);
-  assert.match(root.innerHTML,/2 \/ 7/);
+  assert.match(root.innerHTML,/2\/7/);
   assert.match(root.innerHTML,/Unpublished changes/);
   assert.match(root.innerHTML,/data-do="guide"/);
   assert.equal(setDefaultId(host,null),true);

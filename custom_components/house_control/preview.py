@@ -6,7 +6,7 @@ import html
 import math
 from typing import Any
 
-from .validation import FURNITURE_CATALOG_SUMMARY, polygon_area, polygon_bounds, polygon_centroid
+from .validation import FURNITURE_CATALOG_SUMMARY, plan_area, polygon_area, polygon_bounds, polygon_centroid
 
 THEMES = {
     "natural": {
@@ -36,6 +36,12 @@ def _floor_by_id(plan: dict[str, Any], floor_id: str | None) -> dict[str, Any]:
             if fl.get("id") == floor_id:
                 return fl
     return floors[0]
+
+
+def _floor_caption(fl: dict[str, Any], view: str, theme: str) -> str:
+    area = plan_area({"floors": [fl]}) if fl.get("rooms") else None
+    caption = f"{view} ({html.escape(str(theme))})"
+    return caption if area is None else f"{caption}, {area:g} m²"
 
 
 def _furn_corners(item: dict[str, Any]) -> list[tuple[float, float]]:
@@ -75,11 +81,14 @@ def render_top_view_svg(plan: dict[str, Any], floor_id: str | None = None, theme
     sx = lambda x: round(ox + x * scale, 1)
     sz = lambda z: round(oz + z * scale, 1)
 
+    count = len(fl.get("rooms") or [])
+    caption = _floor_caption(fl, "Top view", theme_name)
+    caption += f", {count} {'room' if count == 1 else 'rooms'}, {round(span_x, 2):g} m × {round(span_z, 2):g} m"
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         f'<rect width="{width}" height="{height}" fill="{p["bg"]}"/>',
-        f'<text x="24" y="28" fill="{p["text"]}" font-family="system-ui,sans-serif" font-size="15" font-weight="600">{html.escape(str(plan.get("name") or plan.get("id") or "Home"))} · {html.escape(str(fl.get("name") or fl.get("id")))}</text>',
-        f'<text x="24" y="46" fill="{p["muted"]}" font-family="system-ui,sans-serif" font-size="11">{round(span_x, 2)}m × {round(span_z, 2)}m · Top View ({theme_name})</text>',
+        f'<text x="24" y="28" fill="{p["text"]}" font-family="system-ui,sans-serif" font-size="15" font-weight="600">{html.escape(str(plan.get("name") or plan.get("id") or "Home"))} ({html.escape(str(fl.get("name") or fl.get("id")))})</text>',
+        f'<text x="24" y="46" fill="{p["muted"]}" font-family="system-ui,sans-serif" font-size="11">{caption}</text>',
     ]
 
     for r in fl.get("rooms") or []:
@@ -159,8 +168,8 @@ def render_isometric_view_svg(plan: dict[str, Any], floor_id: str | None = None,
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         f'<rect width="{width}" height="{height}" fill="{p["bg"]}"/>',
-        f'<text x="24" y="28" fill="{p["text"]}" font-family="system-ui,sans-serif" font-size="15" font-weight="600">{html.escape(str(plan.get("name") or plan.get("id") or "Home"))} · {html.escape(str(fl.get("name") or fl.get("id")))}</text>',
-        f'<text x="24" y="46" fill="{p["muted"]}" font-family="system-ui,sans-serif" font-size="11">Isometric 3D Preview ({theme_name})</text>',
+        f'<text x="24" y="28" fill="{p["text"]}" font-family="system-ui,sans-serif" font-size="15" font-weight="600">{html.escape(str(plan.get("name") or plan.get("id") or "Home"))} ({html.escape(str(fl.get("name") or fl.get("id")))})</text>',
+        f'<text x="24" y="46" fill="{p["muted"]}" font-family="system-ui,sans-serif" font-size="11">{_floor_caption(fl, "Isometric 3D preview", theme_name)}</text>',
     ]
 
     drawables: list[tuple[float, str]] = []

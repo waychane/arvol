@@ -256,7 +256,7 @@ async function run() {
       await first('[data-step=dashboard]').waitFor();
       await step('library');
       await first('.tile .meter b').waitFor();
-      assert.equal(await first('.tile .meter b').textContent(), '1 / 7');
+      assert.equal(await first('.tile .meter b').textContent(), '1/7');
       console.log('Linked one mock light, returned to Setup and verified the count.');
       const action=async (id,act)=>{
         await first('.tile[data-plan="'+id+'"] [data-do=more]').click();

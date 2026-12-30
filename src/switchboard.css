@@ -56,7 +56,7 @@
 #hc-switchboard .hc-plan{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
 #hc-switchboard .hc-title:focus-within{outline:2px solid var(--signal);outline-offset:-2px}
 #hc-switchboard .hc-sub{margin-top:5px;font-size:13px;display:flex;align-items:center;white-space:nowrap;color:var(--secondary-ink);min-width:0}
-#hc-switchboard .hc-hint:not(:empty):after{content:" · ";white-space:pre}
+#hc-switchboard .hc-hint:not(:empty){margin-inline-end:.7em}
 #hc-switchboard .hc-menu{width:38px;height:44px;margin-left:-10px}
 #hc-switchboard .hc-options{position:absolute;top:100%;right:calc(var(--pad) + var(--home-right));padding:5px;background:var(--porcelain);border-radius:12px;box-shadow:0 8px 36px #0002;max-height:65cqh;overflow:auto}
 #hc-switchboard .hc-options button{display:flex;width:100%;padding:0 15px;min-height:44px;gap:8px;border-radius:8px;justify-content:start}

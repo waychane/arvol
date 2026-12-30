@@ -114,7 +114,7 @@ class HouseControl extends HTMLElement {
     const message = !this._online() ? tr('等待连接 Home Assistant…', 'Waiting for Home Assistant…')
       : !this.planError ? tr('正在加载户型…', 'Loading floor plan…')
       : this.planError === 'not_found' && !this.showDraft
-        ? tr('未找到已发布户型。请核对户型 ID、发布草稿，或在卡片配置中开启草稿预览。',
+        ? tr('找不到已发布的户型。请检查户型 ID。如果只有草稿，请先发布，或在卡片设置里勾选「优先显示未发布草稿」。',
           'No published plan found. Check the plan ID, publish the draft, or enable draft preview in the card settings.')
         : tr('户型加载失败，请检查集成和户型配置。', 'Could not load the floor plan. Check the integration and card settings.');
     root.querySelector('span').textContent = message;
@@ -278,7 +278,7 @@ class HouseControl extends HTMLElement {
     this.hint = find('.status');
     this.message = find('.message');
     if (this.plan.hasStaleBindings) {
-      this.notice(tr('当前版本缺少已绑定的灯位，请在工作台检查绑定。', 'Some light anchors are missing from this version. Check bindings in Studio.'));
+      this.notice(tr('部分已绑定的灯位不在这个版本里，请到工作台检查灯光绑定。', 'Some light anchors are missing from this version. Check bindings in Studio.'));
     }
     const edit = this.editBtn = find('.edit');
     const reset = find('.reset');
@@ -433,7 +433,7 @@ class HouseControl extends HTMLElement {
     });
     this.sync();
     if (hasStaleBindings) {
-      this.notice(this.tr('当前版本缺少已绑定的灯位，请在工作台检查绑定。', 'Some light anchors are missing from this version. Check bindings in Studio.'));
+      this.notice(this.tr('部分已绑定的灯位不在这个版本里，请到工作台检查灯光绑定。', 'Some light anchors are missing from this version. Check bindings in Studio.'));
     }
     try {
       const scene = this.world = createFloorPlanScene(this.board.canvas, model.v1, {
@@ -476,7 +476,7 @@ class HouseControl extends HTMLElement {
       offline && this.tr('已断开', 'Offline'),
       this.loadedPlanSource === 'draft' && this.tr('草稿', 'Draft'),
       demo && this.tr('演示', 'Demo'),
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join(this.tr('，', ', '));
     this.canEdit = Boolean(this.planId && this.home?.user?.is_admin);
     this.board.update({
       planId: this.planId || model.v1.id, title: this.titleText || model.name,
@@ -604,7 +604,7 @@ class HouseControl extends HTMLElement {
     const draft = this.loadedPlanSource === 'draft';
     this.hint.hidden = !demo && online && !draft;
     this.hint.textContent = !online && !demo ? this.tr('已断开', 'Offline')
-      : draft && demo ? this.tr('草稿 · 演示', 'Draft · Demo')
+      : draft && demo ? this.tr('草稿演示', 'Draft demo')
       : draft ? this.tr('草稿', 'Draft') : this.tr('演示', 'Demo');
   }
 
@@ -652,6 +652,6 @@ if (!customElements.get('ha-house-control')) {
   customElements.define('ha-house-control', HouseControl);
   (window.customCards ??= []).push({
     type: 'ha-house-control', name: 'Arvol', preview: true,
-    description: 'Interactive 3D lighting · 3D 户型灯光控制',
+    description: 'Interactive 3D lighting / 3D 户型灯光控制',
   });
 }

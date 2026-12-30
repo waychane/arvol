@@ -60,13 +60,13 @@ function homeView(tr, hasPlans) {
   return `<section class="hcl-welcome">
     ${button('demo', `<span class="hcl-line"><span class="hcl-tag">${tr('示例户型','Sample plan')}</span>${icon('cube')}</span>
       <span class="art"></span>
-      <span class="hcl-line"><span><strong>${tr('南窗','Southlight')}</strong><small>${tr('约 72 m² · 7 盏模拟灯','≈ 72 m² · 7 simulated lights')}</small></span>
+      <span class="hcl-line"><span><strong>${tr('南窗','Southlight')}</strong><small class="hc-facts"><span>${tr('约 72 m²','≈ 72 m²')}</span> <span>${tr('7 盏模拟灯','7 simulated lights')}</span></small></span>
       <span class="hcl-primary">${tr('体验示例','Try demo')}${icon('arrow')}</span></span>`, 'hcl-hero')}
-    <div><h1>${hasPlans ? tr('新建户型','New floor plan') : tr('创建你的户型','Create your floor plan')}</h1>
-      <p>${tr('选一种方式开始，灯光可以稍后再配。','Choose a starting point. You can link your lights later.')}</p>
-      ${row('ai','ai',tr('用 AI 创建','Create with AI'),tr('把平面图交给支持 MCP 的 AI 助手','Use a floor plan image with an MCP assistant'))}
+    <div><h1>${hasPlans ? tr('新建户型','New floor plan') : tr('创建户型','Create your floor plan')}</h1>
+      <p>${tr('先建户型，灯光可以稍后再绑定。','Choose a starting point. You can link your lights later.')}</p>
+      ${row('ai','ai',tr('用 AI 创建','Create with AI'),tr('让支持 MCP 的 AI 助手根据户型图建模','Use a floor plan image with an MCP assistant'))}
       ${row('import','load',tr('导入户型','Import a plan'),tr('打开已有的 JSON 或 YAML 文件','Open a JSON or YAML file'))}
-      ${row('template','plan',tr('以南窗为模板','Start with Southlight'),tr('保留户型和灯位，创建自己的草稿','Copy the rooms and light positions into a new draft'))}
+      ${row('template','plan',tr('以南窗为模板','Start with Southlight'),tr('复制示例的房间和灯位，再按需修改','Copy the rooms and light positions into a new draft'))}
     </div></section>`;
 }
 
@@ -82,7 +82,7 @@ function tile(p, tr, favourite, format, step) {
   if (p.floorCount > 1) details.push(tr(`${p.floorCount} 层`, `${p.floorCount} floors`));
   const n = p.lightCount;
   const bound = Math.min(n, Math.max(0, p.boundLightCount || 0));
-  const meter = n > 0 ? button('lights', `${icon('bulb')}<span>${tr('灯光绑定','Lights linked')}</span><b>${bound} / ${n}</b>${icon('next')}
+  const meter = n > 0 ? button('lights', `${icon('bulb')}<span>${tr('灯光绑定','Lights linked')}</span><b>${bound}/${n}</b>${icon('next')}
     <i><span style="width:${100 * bound / n}%"></span></i>`, 'meter') : `<p class="hcl-empty">${tr('尚未设置灯位','No light positions yet')}</p>`;
   const name = esc(p.name || p.id);
   return `<article class="tile" data-plan="${esc(p.id)}">
@@ -90,8 +90,8 @@ function tile(p, tr, favourite, format, step) {
     <div class="hcl-info">
       <div class="hcl-line"><span class="status ${p.hasDraft ? (p.hasPublished ? 'hcl-changed' : '') : 'hcl-live'}">${status}</span>
         <small>${date ? tr(`${date} 修改`,`Edited ${date}`) : ''}</small></div>
-      <div class="hcl-line hcl-title"><h2 title="${name}">${name}</h2>${button('more', icon('more'), 'hcl-round',tr(`更多操作 · ${p.name}`,`More actions for ${p.name}`))}</div>
-      <p class="hcl-props">${details.join('　·　')}</p>
+      <div class="hcl-line hcl-title"><h2 title="${name}">${name}</h2>${button('more', icon('more'), 'hcl-round',tr(`${p.name}的更多操作`,`More actions for ${p.name}`))}</div>
+      <p class="hcl-props hc-facts">${details.map(value => `<span>${esc(value)}</span>`).join(' ')}</p>
       ${button('guide',`${icon('steps')}<span>${tr('配置进度','Setup progress')}</span><b>${labels[step]}</b>${icon('next')}`, 'hcl-progress')}
       ${meter}
       <div class="hcl-run">${button('control', icon('cube') + tr('打开 3D','Open 3D'), 'hcl-primary')}${button('edit', icon('edit') + tr('编辑','Edit'), 'hcl-soft')}</div>
@@ -187,11 +187,11 @@ function openActions(host, p, current, chooseDefault) {
     const value = copy ? esc((p.name || p.id).slice(0, 110) + tr(' 副本',' copy')) : name;
     const form = remove ? `<p>${tr(`将永久删除「${name}」的草稿、发布版、历史版本和绑定记录。此操作无法撤销。`,
       `Permanently delete drafts, published versions, history and bindings for “${name}”? This cannot be undone.`)}</p>
-      <p>${tr('关联的仪表板卡片不会自动删除，请在仪表板中手动移除。','Linked dashboard cards will stop working. Remove them manually from your dashboards.')}</p>` : `
+      <p>${tr('使用这个户型的卡片会失效，需要到仪表板里手动移除。','Linked dashboard cards will stop working. Remove them manually from your dashboards.')}</p>` : `
       <label class="field">${tr('户型名称','Name')}<input class="ctrl" type="text" id="libraryName" maxlength="120" value="${value}"></label>
       ${copy ? `<label class="field">${tr('户型 ID','Plan ID')}<input class="ctrl" type="text" id="libraryId" maxlength="64" value="${esc(suggestedId(host._plans, p.id))}"></label>
-        <p>${tr('复制当前版本为新草稿，不继承绑定。','Create an independent draft without copying bindings.')}</p>` :
-        `<p>${tr('新名称保存在草稿中，重新发布后仪表板才会更新。','The new name will appear on dashboards after you publish the draft.')}</p>`}`;
+        <p>${tr('副本会保存为新草稿，不会复制设备绑定。','Create an independent draft without copying bindings.')}</p>` :
+        `<p>${tr('新名称会先存入草稿。发布后，仪表板才会显示新名称。','The new name will appear on dashboards after you publish the draft.')}</p>`}`;
     const card = open(title[action], form, button('accept', remove ? tr('永久删除','Delete permanently') : copy ? tr('创建副本','Duplicate') : tr('保存','Save'), remove ? 'btn hcl-delete' : 'btn hcl-accept'));
     const input = card.querySelector('#libraryName');
     const submit = card.querySelector('[data-do=accept]');
@@ -210,7 +210,7 @@ function openActions(host, p, current, chooseDefault) {
       if (copy) {
         fields.new_plan_id = card.querySelector('#libraryId').value.trim();
         if (!validId(fields.new_plan_id) || host._plans.some(plan => plan.id === fields.new_plan_id)) {
-          alert.textContent = tr('请输入未使用的户型 ID，仅限英文字母、数字、点、短横线和下划线。','Choose a unique ID using letters, digits, dots, hyphens and underscores.');
+          alert.textContent = tr('请换一个未使用的户型 ID。只能用英文字母、数字、点、短横线和下划线。','Choose a unique ID using letters, digits, dots, hyphens and underscores.');
           return;
         }
       }
@@ -316,7 +316,7 @@ function renderLibrary(host, root, mode) {
       if (plan) host._flow('dashboard',plan.id);
       else host._openModal(`<div class="modal-head"><h2>${tr('仪表板','Dashboards')}</h2>
         <button class="btn" data-modal-close aria-label="Close">✕</button></div>
-        <div class="modal-body">${tr('先发布一个户型，就能在这里预览卡片并添加到仪表板。','Publish your first plan to preview it here and add it to a dashboard.')}</div>
+        <div class="modal-body">${tr('发布户型后，就能预览卡片并把它添加到仪表板。','Publish your first plan to preview it here and add it to a dashboard.')}</div>
         <div class="modal-foot"><a class="btn" href="/lovelace">${tr('打开仪表板','Open dashboard')}</a>
         <button class="btn primary" data-modal-close>${tr('返回工作台','Back to Studio')}</button></div>`);
     } else if (action === 'more') {

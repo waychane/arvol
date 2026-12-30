@@ -10,8 +10,8 @@
 <p align="center">Control your Home Assistant lights from a 3D floor plan.</p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> &nbsp; · &nbsp;
-  <a href="#install">Install</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="https://github.com/waychane/arvol/releases/latest">Releases</a>
+  <strong>English</strong> / <a href="README.zh-CN.md">简体中文</a> &emsp;
+  <a href="#install">Install</a> &ensp; <a href="docs/GUIDE.md">Guide</a> &ensp; <a href="https://github.com/waychane/arvol/releases/latest">Releases</a>
 </p>
 
 ![Southlight on desktop and phone. Three lights are on and the lounge light is set to 68%.](docs/screenshots/readme/cards-en.png)
@@ -52,8 +52,8 @@ To leave the demo, choose **… → My plans**. If you already have plans, choos
 
 [![Check the layout in the overhead white model](docs/screenshots/readme/white-en.png)](docs/screenshots/readme/white-en.png)
 
-1. **Review the model.** In [Setup](docs/screenshots/readme/guide-en.png), choose **Start review**. Check doors and windows from above, then rotate the model to check proportions. Choose **Confirm review**.
-2. **Link lights if you want live controls.** Choose **Link lights → Suggest Matches**, check each light, then **Confirm & Save**. Bindings can take effect immediately. Choose **Skip for now** to display just the model.
+1. **Review the model.** In [Setup](docs/screenshots/readme/guide-en.png), choose **Start review**. Check doors and windows from above, then rotate the model to check proportions. Choose **Finish review**.
+2. **Link lights if you want live controls.** Choose **Link lights → Suggest Matches**, check each light, then **Save links**. Bindings can take effect immediately. Choose **Skip for now** to display just the model.
 3. Select **Publish** and confirm. Existing cards using the published plan update automatically.
 4. **Add to dashboard.** Pick a dashboard and view, check the [card preview](docs/screenshots/readme/dashboard-en.png), then choose **Add card → Open dashboard**.
 
@@ -66,10 +66,12 @@ plan_id: my_home
 
 ## Documentation
 
-- [User guide](docs/GUIDE.md) · [Card options](docs/GUIDE.md#card-options) · [Updates and rollback](docs/GUIDE.md#updates-and-rollback)
-- [Example plans](examples/plans/) · [Modeling reference](AI-MODELING.md) · [Plan schema](src/model/schema/floorplan.schema.json)
-- [Local development](docs/GUIDE.md#local-development) · [Architecture](docs/ARCHITECTURE.md) · [Test report](docs/TEST_REPORT.md)
+| Using Arvol | Floor plans | Development |
+| --- | --- | --- |
+| [User guide](docs/GUIDE.md) | [Example plans](examples/plans/) | [Local development](docs/GUIDE.md#local-development) |
+| [Card options](docs/GUIDE.md#card-options) | [Modeling reference](AI-MODELING.md) | [Architecture](docs/ARCHITECTURE.md) |
+| [Updates and rollback](docs/GUIDE.md#updates-and-rollback) | [Plan schema](src/model/schema/floorplan.schema.json) | [Test report](docs/TEST_REPORT.md) |
 
 ---
 
-[MIT License](LICENSE) · [Attribution](NOTICE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[MIT License](LICENSE) / [Attribution](NOTICE.md) / [Third-party notices](THIRD_PARTY_NOTICES.md)

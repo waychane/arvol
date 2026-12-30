@@ -211,7 +211,7 @@ export class HouseControlCardEditor extends HTMLElement {
     root.innerHTML = `<style>${EDITOR_CSS}</style>
       <div class="form">
         <div class="row">
-          <label for="hc-plan">${this._tr('3D 户型模型', '3D Floor Plan')}</label>
+          <label for="hc-plan">${this._tr('3D 户型', '3D Floor Plan')}</label>
           <div class="plan-bar">
             <select id="hc-plan"></select>
             <button class="ghost" type="button" id="hc-refresh">${this._tr('刷新', 'Refresh')}</button>
@@ -226,26 +226,26 @@ export class HouseControlCardEditor extends HTMLElement {
 
         <div class="grid">
           <div class="row">
-            <label for="hc-theme">${this._tr('视觉主题', 'Visual Theme')}</label>
+            <label for="hc-theme">${this._tr('外观', 'Visual Theme')}</label>
             <select id="hc-theme">
               <option value="">${this._tr('跟随户型设置', 'Follow plan default')}</option>
-              <option value="natural">${this._tr('自然原木 (Natural)', 'Natural Oak')}</option>
-              <option value="night">${this._tr('简约夜间 (Night)', 'Minimal Night')}</option>
+              <option value="natural">${this._tr('自然', 'Natural')}</option>
+              <option value="night">${this._tr('夜间', 'Night')}</option>
             </select>
           </div>
 
           <div class="row">
             <label for="hc-view">${this._tr('默认视角', 'Default View')}</label>
             <select id="hc-view">
-              <option value="isometric">${this._tr('三维斜俯视', '3D Isometric')}</option>
-              <option value="top">${this._tr('二维俯视', '2D Top View')}</option>
+              <option value="isometric">${this._tr('3D', '3D Isometric')}</option>
+              <option value="top">${this._tr('俯视', '2D Top View')}</option>
             </select>
           </div>
 
           <div class="row">
             <label for="hc-lang">${this._tr('界面语言', 'Language')}</label>
             <select id="hc-lang">
-              <option value="">${this._tr('自动跟随 HA', 'Auto (follow HA)')}</option>
+              <option value="">${this._tr('跟随 Home Assistant', 'Auto (follow HA)')}</option>
               <option value="zh-Hans">简体中文</option>
               <option value="en">English</option>
             </select>
@@ -254,7 +254,7 @@ export class HouseControlCardEditor extends HTMLElement {
           <div class="row" style="justify-content: flex-end;">
             <label class="check">
               <input id="hc-lowq" type="checkbox">
-              <span>${this._tr('低画质节能模式', 'Low-quality power saver')}</span>
+              <span>${this._tr('降低画质以节省电量', 'Low-quality power saver')}</span>
             </label>
             <label class="check">
               <input id="hc-draft" type="checkbox">
@@ -264,7 +264,7 @@ export class HouseControlCardEditor extends HTMLElement {
         </div>
 
         <div class="studio-banner">
-          <span>${this._tr('新建户型、用 AI 建模、微调家具或绑定灯光实体，请前往侧边栏工作台。', 'Create plans, model with AI, tweak furniture, or bind lights in the sidebar Studio.')}</span>
+          <span>${this._tr('在工作台里可以创建户型、调整家具位置和绑定灯光。', 'Create plans, model with AI, tweak furniture, or bind lights in the sidebar Studio.')}</span>
           <a href="/house-control">${this._tr('打开 3D 工作台 →', 'Open 3D Studio →')}</a>
         </div>
       </div>`;
@@ -315,15 +315,15 @@ export class HouseControlCardEditor extends HTMLElement {
     const preview = !selectedPlanId && !this._config.plan && this._config.sample === SAMPLE_ID;
     const hasBindings = Object.keys(this._config.bindings || {}).length > 0;
     if (preview || (!this._config.plan && !hasBindings)) {
-      planSel.add(new Option(this._tr('示例 · 南窗 72㎡', 'Sample · Southlight 72 m²'), SAMPLE_OPTION));
+      planSel.add(new Option(this._tr('南窗（72 m² 示例）', 'Southlight (72 m² sample)'), SAMPLE_OPTION));
     }
     const fallback = this._config.plan ? this._tr('YAML 内联户型', 'Inline YAML plan')
       : hasBindings ? this._tr('经典公寓（已有绑定）', 'Classic Studio (linked)')
-      : this._tr('经典公寓 · 六灯位', 'Classic Studio · Six lights');
+      : this._tr('经典公寓（6 个灯位）', 'Classic Studio (6 lights)');
     if (this._config.plan || hasBindings || (!preview && !selectedPlanId)) planSel.add(new Option(fallback, ''));
     for (const p of plans) {
       const badge = p.hasPublished
-        ? (p.hasDraft ? this._tr('（已发布 + 草稿）', ' (published + draft)') : this._tr('（已发布）', ' (published)'))
+        ? (p.hasDraft ? this._tr('（有未发布的修改）', ' (published + draft)') : this._tr('（已发布）', ' (published)'))
         : this._tr('（仅草稿）', ' (draft only)');
       planSel.add(new Option(`${p.name || p.id} — ${p.id}${badge}`, p.id));
     }
@@ -342,13 +342,13 @@ export class HouseControlCardEditor extends HTMLElement {
     } else if (this._planError) {
       planHint.textContent = this._tr('无法刷新户型列表，请检查连接和 Arvol 集成后重试。', 'Could not refresh plans. Check the connection and Arvol integration, then retry.');
     } else if (preview) {
-      planHint.textContent = this._tr('示例灯光仅在本地模拟。选择已保存的户型即可控制绑定的设备。', 'Sample lights are simulated locally. Select a saved plan to control linked devices.');
+      planHint.textContent = this._tr('示例里的灯只用于演示。要控制家里的灯，请选择已绑定灯光的户型。', 'Sample lights are simulated locally. Select a saved plan to control linked devices.');
     } else if (selected?.hasDraft && !selected.hasPublished && this._config.show_draft !== true) {
-      planHint.textContent = this._tr('该户型仅有草稿。请先发布，或勾选下方的草稿预览。', 'This plan has only a draft. Publish it or enable draft preview below.');
+      planHint.textContent = this._tr('这个户型还没发布。请先发布，或勾选「优先显示未发布草稿」。', 'This plan has only a draft. Publish it or enable draft preview below.');
     } else if (!plans.length) {
-      planHint.textContent = this._tr('还没有保存的户型。打开左侧「Arvol」工作台，通过 AI 或导入创建您的第一个户型。', 'No saved plans yet. Open Arvol in the sidebar to create one with AI or import a plan.');
+      planHint.textContent = this._tr('还没有户型。打开侧边栏的 Arvol 工作台，用 AI 创建或从文件导入。', 'No saved plans yet. Open Arvol in the sidebar to create one with AI or import a plan.');
     } else {
-      planHint.textContent = this._tr(`已找到 ${plans.length} 个保存的户型，发布或绑定更新后卡片会自动实时刷新。`, `${plans.length} saved plan(s) found. Cards auto-refresh live on publish or binding updates.`);
+      planHint.textContent = this._tr(`共 ${plans.length} 个户型。发布户型或更改灯光绑定后，卡片会自动更新。`, `${plans.length} saved plan(s) found. Cards auto-refresh live on publish or binding updates.`);
     }
   }
 }

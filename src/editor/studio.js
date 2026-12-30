@@ -152,7 +152,7 @@ export async function bootStudio() {
     const issuesHtml = [
       ...val.issues.map((i) => `<div class="issue ${i.severity}"><b>${i.code}</b>: ${escapeHtml(i.message)}<small>${escapeHtml(i.suggestion || '')}</small></div>`),
       ...uncertain.map((u) => `<div class="issue"><b>待确认 Uncertain</b>: ${escapeHtml(u.message)}</div>`),
-    ].join('') || `<div class="issue">无几何或结构错误 · No issues detected.</div>`;
+    ].join('') || `<div class="issue">${chinese ? '未发现几何或结构错误。' : 'No issues detected.'}</div>`;
 
     validationEl.innerHTML = `<h3>校验与待确认 Validation ${badge}</h3><div class="issue-list">${issuesHtml}</div>`;
 
@@ -190,7 +190,7 @@ export async function bootStudio() {
     } else if (sel.kind === 'room') {
       const r = sel.object;
       inspectorEl.innerHTML = `
-        <h3>房间 Room · ${escapeHtml(r.id)}</h3>
+        <h3>${chinese ? '房间' : 'Room'} <code>${escapeHtml(r.id)}</code></h3>
         <div class="field"><label>名称 Name</label><input class="ctrl" id="roomNameIn" value="${escapeHtml(r.name)}"></div>
         <div class="field"><label>地板材质</label>
           <select class="ctrl" id="roomMatIn">
@@ -215,7 +215,7 @@ export async function bootStudio() {
       const dims = norm?.floors.find(floor => floor.id === sel.floorId)
         ?.furniture.find(item => item.id === f.id)?.dimensions || f.dimensions || {};
       inspectorEl.innerHTML = `
-        <h3>家具 Furniture · ${escapeHtml(f.id)}</h3>
+        <h3>${chinese ? '家具' : 'Furniture'} <code>${escapeHtml(f.id)}</code></h3>
         <div class="grid-2">
           <label style="font-size:11.5px;color:var(--muted)">X (m)<input class="ctrl" id="fx" type="number" step="0.05" value="${f.position[0]}"></label>
           <label style="font-size:11.5px;color:var(--muted)">Z (m)<input class="ctrl" id="fz" type="number" step="0.05" value="${f.position[1]}"></label>

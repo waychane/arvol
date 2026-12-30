@@ -1,5 +1,9 @@
 # Test & Verification Report
 
+## v0.7.3 release checks
+
+Both builds and all 135 tests passed (116 Node, 19 Python). The offline Chromium flow verified the setup screens, the light count after linking a test device, draft review, publication and dashboard changes. The WebGL 2 checks produced 12 captures without console errors. The English and Chinese screenshots use the Southlight example.
+
 ## v0.7.2 release checks
 
 Both builds passed on Node 26. All 116 Node tests and 19 Python integration tests passed with Python 3.14. The new checks cover the Arvol name, preservation of custom entry titles and compatibility with existing card and integration identifiers.
@@ -29,8 +33,20 @@ A separate read-only check used the existing HA installation and the new fronten
 
 All benchmark plans are **100% fictional** (no real household data) and pass JSON Schema Draft 2020-12 and geometric validation with **0 errors and 0 warnings**.
 
+| Metric | `apt_50m2` | `apt_100m2` | `apt_160m2` |
+| --- | ---: | ---: | ---: |
+| Area (m²) | 50.4 | 100.0 | 164.5 |
+| Rooms | 5 | 11 | 12 |
+| Walls | 16 | 33 | 43 |
+| Merged shared walls | 7 | 19 | 25 |
+| Openings | 8 | 17 | 16 |
+| Furniture items | 21 | 31 | 36 |
+| Device anchors | 4 | 6 | 6 |
+
 ### Benchmark 1: 50㎡ 一室一厅 (`apt_50m2`)
-- **Area**: `50.4 m²` · **Rooms**: `5` · **Walls**: `16` (`7` merged shared walls) · **Openings**: `8` (entry door, bedroom door, sliding kitchen door, bathroom door, balcony sliding glass door, bay window, standard & fixed windows) · **Furniture**: `21` · **Device Anchors**: `4`
+
+The plan includes entry, bedroom and bathroom doors, a sliding kitchen door and a sliding glass door to the balcony. It also has a bay window, a standard window and a fixed window.
+
 - **Files**:
   - Original 2D Schematic: [`examples/plans/apt_50m2_schematic.svg`](../examples/plans/apt_50m2_schematic.svg)
   - Structured JSON: [`examples/plans/apt_50m2.json`](../examples/plans/apt_50m2.json)
@@ -41,7 +57,7 @@ All benchmark plans are **100% fictional** (no real household data) and pass JSO
   - Mobile (`390×844`): ![50m² Mobile](screenshots/apt_50m2_mobile.png)
 
 ### Benchmark 2: 100㎡ 三室两厅 (`apt_100m2`)
-- **Area**: `100.0 m²` · **Rooms**: `11` · **Walls**: `33` (`19` merged shared walls) · **Openings**: `17` · **Furniture**: `31` · **Device Anchors**: `6`
+
 - **Files**:
   - Original 2D Schematic: [`examples/plans/apt_100m2_schematic.svg`](../examples/plans/apt_100m2_schematic.svg)
   - Structured JSON: [`examples/plans/apt_100m2.json`](../examples/plans/apt_100m2.json)
@@ -52,7 +68,11 @@ All benchmark plans are **100% fictional** (no real household data) and pass JSO
   - Mobile (`390×844`): ![100m² Mobile](screenshots/apt_100m2_mobile.png)
 
 ### Benchmark 3: 160㎡ 不规则多房间住宅 (`apt_160m2`)
-- **Area**: `164.5 m²` · **Rooms**: `12` (including 8-vertex L-shaped great room, open kitchen with `openSides`, 5-vertex 45° chamfered sunroom study, master suite + cloakroom + master bath, freestanding oak-slat partition) · **Walls**: `43` (`25` merged shared walls) · **Openings**: `16` (including angled 45° floor-to-ceiling window, double entry door, French doors, bay window, balcony sliding door) · **Furniture**: `36` · **Device Anchors**: `6`
+
+The L-shaped great room has eight vertices, and the open kitchen uses `openSides`. The five-sided sunroom study has a 45° chamfer. The plan also includes a primary suite with a cloakroom and bathroom, plus a freestanding oak-slat partition.
+
+The openings include a floor-to-ceiling window angled at 45°, a double entry door, French doors, a bay window and a sliding balcony door.
+
 - **Files**:
   - Original 2D Schematic: [`examples/plans/apt_160m2_schematic.svg`](../examples/plans/apt_160m2_schematic.svg)
   - Structured JSON: [`examples/plans/apt_160m2.json`](../examples/plans/apt_160m2.json)

@@ -3,15 +3,16 @@ import { readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const read = path => readFileSync(path, 'utf8').trim();
+const projectURL = 'https://github.com/waychane/arvol';
 const attribution = [
-  'Arvol for Home Assistant · https://github.com/waychane/arvol',
+  `Arvol for Home Assistant (${projectURL})`,
   read('LICENSE'),
 ];
 const notices = [
   ...attribution,
-  'Three.js · https://threejs.org/',
+  'Three.js (https://threejs.org/)',
   read('node_modules/three/LICENSE'),
-  'Earcut 3.0.2 · https://github.com/mapbox/earcut/tree/v3.0.2',
+  'Earcut 3.0.2 (https://github.com/mapbox/earcut/tree/v3.0.2)',
   read('docs/EARCUT-LICENSE.txt'),
 ];
 
@@ -43,7 +44,7 @@ if (process.argv.includes('--core')) {
   });
 } else {
   const studioBanner = banner([...notices,
-    'js-yaml · https://github.com/nodeca/js-yaml',
+    'js-yaml (https://github.com/nodeca/js-yaml)',
     read('node_modules/js-yaml/LICENSE'),
   ]);
 
@@ -80,6 +81,8 @@ if (process.argv.includes('--core')) {
   for (const file of readdirSync(outdir)) {
     if (!/^shared-[A-Z0-9]{8}\.js$/.test(file) || current.has(file)) continue;
     const path = join(outdir, file);
-    if (read(path).startsWith('/*!\n' + notices[0] + '\n')) unlinkSync(path);
+    // Identify our earlier chunks even when the banner punctuation changes.
+    const [opening, title] = read(path).split('\n', 2);
+    if (opening === '/*!' && title?.startsWith('Arvol for Home Assistant ') && title.includes(projectURL)) unlinkSync(path);
   }
 }

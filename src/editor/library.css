@@ -98,7 +98,8 @@
   border-radius: 20px;
 }
 .hc-lib .hcl-hero strong { font-size: 23px; }
-.hc-lib .hcl-hero small, .hc-lib .hcl-row small { display: block; margin-top: 4px; }
+.hc-lib .hcl-hero small, .hc-lib .hcl-row small { margin-top: 4px; }
+.hc-lib .hcl-row small { display: block; }
 .hc-lib :is(.hcl-tag,.status) { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #535853; }
 .hc-lib :is(.hcl-tag,.status)::before { content: ""; width: 8px; height: 8px; background: var(--lib-accent); border-radius: 50%; flex-shrink: 0; }
 .hc-lib .hcl-welcome h1 { margin-bottom: 12px; }

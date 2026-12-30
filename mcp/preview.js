@@ -120,8 +120,9 @@ export function renderTopViewSVG(rawPlan, { floorId = null, theme = null, width 
   parts.push(`<g opacity="0.7">${gridLines.join('')}</g>`);
 
   // Header
-  parts.push(`<text x="24" y="30" fill="${p.text}" font-family="system-ui,sans-serif" font-size="16" font-weight="600">${esc(norm.name)} · ${esc(floor.name)}</text>`);
-  parts.push(`<text x="24" y="48" fill="${p.muted}" font-family="system-ui,sans-serif" font-size="11.5">${floor.totalArea} m² · ${floor.rooms.length} rooms · ${roundM(spanX, 2)}m × ${roundM(spanZ, 2)}m · Top View (${themeName})</text>`);
+  parts.push(`<text x="24" y="30" fill="${p.text}" font-family="system-ui,sans-serif" font-size="16" font-weight="600">${esc(norm.name)} (${esc(floor.name)})</text>`);
+  const count = floor.rooms.length;
+  parts.push(`<text x="24" y="48" fill="${p.muted}" font-family="system-ui,sans-serif" font-size="11.5">Top view (${esc(themeName)}), ${floor.totalArea} m², ${count} ${count === 1 ? 'room' : 'rooms'}, ${roundM(spanX, 2)} m × ${roundM(spanZ, 2)} m</text>`);
 
   // Rooms
   for (const r of floor.rooms) {
@@ -231,8 +232,8 @@ export function renderIsometricViewSVG(rawPlan, { floorId = null, theme = null, 
   const parts = [];
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`);
   parts.push(`<rect width="${width}" height="${height}" fill="${p.bg}"/>`);
-  parts.push(`<text x="24" y="30" fill="${p.text}" font-family="system-ui,sans-serif" font-size="16" font-weight="600">${esc(norm.name)} · ${esc(floor.name)}</text>`);
-  parts.push(`<text x="24" y="48" fill="${p.muted}" font-family="system-ui,sans-serif" font-size="11.5">Isometric 3D Architectural Preview · ${floor.totalArea} m² · Theme: ${themeName}</text>`);
+  parts.push(`<text x="24" y="30" fill="${p.text}" font-family="system-ui,sans-serif" font-size="16" font-weight="600">${esc(norm.name)} (${esc(floor.name)})</text>`);
+  parts.push(`<text x="24" y="48" fill="${p.muted}" font-family="system-ui,sans-serif" font-size="11.5">Isometric 3D preview (${esc(themeName)}), ${floor.totalArea} m²</text>`);
 
   // Floors
   for (const r of floor.rooms) {

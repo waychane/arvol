@@ -189,20 +189,20 @@ function showDashboard({ host, planId, onChange }) {
         <label>${tr('视图','View')}<select id="viewIndex"></select></label>
         <label class="dash-wide">${tr('已发布户型','Published plan')}<select id="planTarget"></select></label>
         <label>${tr('初始视角','Initial view')}<select id="viewTarget">
-          <option value="isometric">${tr('3D 斜俯视','3D')}</option><option value="top">${tr('俯视','Top')}</option>
+          <option value="isometric">${tr('3D','3D')}</option><option value="top">${tr('俯视','Top')}</option>
         </select></label>
         <label>${tr('默认外观','Appearance')}<select id="themeTarget">
           <option value="natural">${tr('自然','Natural')}</option><option value="night">${tr('夜间','Night')}</option>
         </select></label>
         <p role="status" id="dashMessage" class="dash-wide"></p>
         <details class="dash-wide"><summary>${tr('手动添加','Manual setup')}</summary>
-          <p>${tr('在仪表板编辑模式中添加手动卡片，粘贴下方 YAML。','Add a manual card in dashboard edit mode and paste the YAML below.')}</p>
+          <p>${tr('编辑仪表板时，选择「添加卡片」里的「手动」，再粘贴下面的 YAML。','Add a manual card in dashboard edit mode and paste the YAML below.')}</p>
           <textarea id="dashYaml" readonly rows="6" aria-label="YAML"></textarea>
           <button type="button" class="btn" id="copyCard">${tr('复制 YAML','Copy YAML')}</button>
         </details>
       </div>
       <div class="dash-preview">
-        <p>${tr('发布版预览 · 不发送设备指令','Published preview · Device commands disabled')}</p>
+        <p>${tr('预览的是已发布的户型，不会开关家里的灯。','Previewing the published plan. Device controls are disabled.')}</p>
         <div id="dashCard"></div>
       </div>
     </div>
@@ -278,16 +278,16 @@ function showDashboard({ host, planId, onChange }) {
     theme.value = (existing?.card.theme || data?.plan.theme) === 'night' ? 'night' : 'natural';
     save.textContent = existing ? tr('保存更改','Save changes') : tr('添加卡片','Add card');
     if (!data) message.textContent = tr('请先发布户型，再添加卡片。','Publish the plan before adding a card.');
-    else if (!editable) message.textContent = tr('没有可编辑的存储模式仪表板。请切换仪表板或手动添加。','Select an editable storage dashboard or use manual setup.');
+    else if (!editable) message.textContent = tr('无法直接修改这个仪表板。请换一个，或手动添加卡片。','Select an editable storage dashboard or use manual setup.');
     else if (!Array.isArray(snapshot?.views) || snapshot.strategy || views.selectedIndex < 0) {
-      message.textContent = tr('需要已有的可编辑视图。请在 HA 中创建视图或切换仪表板。','Choose a dashboard with editable views, or create a view in HA.');
+      message.textContent = tr('没有可编辑的视图。请先新建视图，或换一个仪表板。','Choose a dashboard with editable views, or create a view in HA.');
     } else if (existing && (found.length > 1 || !existing.parent)) {
-      message.textContent = tr('已找到嵌套或重复卡片，请在仪表板中编辑。','Nested or multiple matches. Edit them in the dashboard.');
+      message.textContent = tr('卡片嵌在其他卡片里，或同一户型有多张卡片。请到仪表板里编辑。','Nested or multiple matches. Edit them in the dashboard.');
     } else {
       message.textContent = existing?.card.show_draft === true
-        ? tr('现有卡片优先显示草稿。保存后将只显示发布版。','Saving switches this card from draft preview to published only.')
-        : existing ? tr('已添加到此仪表板，可更改显示设置。','Already added. Adjust its display settings.')
-        : tr('卡片将自动显示最新发布的户型。','The card follows future publications.');
+        ? tr('这张卡片优先显示草稿。保存后只显示已发布的版本。','Saving switches this card from draft preview to published only.')
+        : existing ? tr('这个仪表板已有该户型的卡片，可以调整视角和外观。','Already added. Adjust its display settings.')
+        : tr('以后每次发布户型，卡片都会自动更新。','The card follows future publications.');
       save.disabled = false;
       remove.hidden = !existing;
     }
@@ -345,8 +345,8 @@ function showDashboard({ host, planId, onChange }) {
       if (!current()) return;
       reload.hidden = false;
       message.textContent = error.message === 'changed'
-        ? tr('仪表板已变化。请重新载入再编辑。','Dashboard changed. Reload before editing.')
-        : tr('未能确认保存结果。请检查仪表板并重新载入。','Could not confirm the save. Check the dashboard and reload.');
+        ? tr('仪表板已在别处更新。请重新载入后再编辑。','Dashboard changed. Reload before editing.')
+        : tr('无法确认是否已保存。请先查看仪表板，再重新载入。','Could not confirm the save. Check the dashboard and reload.');
       return;
     }
     if (current()) {

@@ -262,7 +262,7 @@ export function createConsole(host, { chinese, onSelect, onSend }) {
       else if (selected.bottom > bounds.bottom) list.scrollTop += selected.bottom - bounds.bottom;
     }
     title.firstElementChild.textContent = title.title = active.name;
-    title.setAttribute('aria-label', active.name + ' · ' + all);
+    title.setAttribute('aria-label', active.name + tr('，查看全部灯光', ', show all lights'));
     prevBtn.disabled = nextBtn.disabled = lights.length < 2;
     power.disabled = !enabled(active);
     power.setAttribute('aria-pressed', String(!!active.on));

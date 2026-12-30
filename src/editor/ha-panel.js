@@ -29,14 +29,14 @@ import { DEFAULT_TEMPLATE, samplePlan, samples } from './samples.js';
 import { floorDrawing } from './thumbnail.js';
 import { sampleBrightness, southlightPlan } from '../southlight.js';
 
-const HA_AI_PROMPT_ZH = `请根据我上传的住宅户型平面图，使用 Home Assistant 中的 Arvol 工具（house_control__*）帮我建立 3D 户型草稿：
+const HA_AI_PROMPT_ZH = `请用 Home Assistant 中的 Arvol 工具（house_control__*），根据我上传的平面图创建 3D 户型草稿。
 
-1. 先调用 house_control__get_guide 获取坐标规范、家具目录以及我 Home Assistant 中真实的楼层、区域和灯具列表。
-2. 识别户型方向与比例尺（若无尺寸标注，请保持正确比例并将 metadata.estimatedDimensions 设为 true，不要把估算尺寸标为实测值）。
-3. 调用 house_control__create_plan 创建草稿，然后用 house_control__apply_operations 批量添加房间多边形（相邻房间共享精确边界坐标）、独立隔断、门窗（普通门/推拉门/阳台落地推拉门/普通窗/落地窗/飘窗）和主要简约家具（不要添加不存在的房间或杂物）。
-4. 调用 house_control__validate_plan（必要时调用 house_control__repair_plan）修复所有错误。
+1. 先调用 house_control__get_guide 了解坐标规则和可用家具，读取 Home Assistant 中已有的楼层、区域和灯具。
+2. 确认朝向和比例尺。如果图上没有标注尺寸，请按原图比例估算，并将 metadata.estimatedDimensions 设为 true。不要把估算值当作实测值。
+3. 调用 house_control__create_plan 创建草稿，然后用 house_control__apply_operations 批量添加房间、独立隔断、门窗和主要家具。用多边形表示房间，相邻房间的公共边界坐标必须一致。按图纸区分普通门、推拉门、阳台落地推拉门、普通窗、落地窗和飘窗。家具尽量简洁，不要添加图上没有的房间或杂物。
+4. 调用 house_control__validate_plan 检查户型。必要时用 house_control__repair_plan 修复，再次检查，直到没有错误。
 5. 调用 house_control__get_top_view 与原图核对，再调用 house_control__get_isometric_view 检查三维比例。
-6. 向我汇报房间面积与待确认项；我会在 Home Assistant 左侧边栏的 Arvol 中实时查看 3D 效果，待我确认后再调用 house_control__publish_plan(confirm=true) 正式发布。`;
+6. 列出各个房间的面积和需要我确认的地方。我会在 Arvol 工作台查看草稿。等我确认后，再调用 house_control__publish_plan(confirm=true) 发布。`;
 
 const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and build a 3D floor plan draft using Home Assistant's Arvol tools (house_control__*):
 
@@ -274,10 +274,13 @@ const PANEL_EXTRA_CSS = `
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
+.hc-facts { display: flex; flex-wrap: wrap; gap: 2px 1em; font-variant-numeric: tabular-nums; }
+.hc-facts > span { white-space: nowrap; }
+.rev-row time { display: inline-block; margin-inline-start: .75em; }
 .hc-import { display: flex; align-items: center; gap: 16px; background: var(--panel); padding: 14px; border-radius: 13px; }
 .hc-import svg { width: 42%; height: 116px; }
 .hc-import b { font-size: 16px; overflow-wrap: anywhere; }
-.hc-import small { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.hc-import small { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .modal-card { min-width: 0; }
 .modal-foot { flex-wrap: wrap; }
 .btn.subtle {
@@ -485,9 +488,9 @@ class HouseControlPanel extends HTMLElement {
     if (live) live.hidden = this._mode !== 'edit' || !this._unsubEvent || !bar.hidden || pending;
     if (bar.hidden) return;
     bar.querySelector('span').textContent = offline
-      ? (pending ? this._tr('已断线，修改尚未保存', 'Offline · Unsaved changes') : this._tr('已断线', 'Offline'))
+      ? (pending ? this._tr('连接已断开，修改尚未保存', 'Offline with unsaved changes') : this._tr('已断线', 'Offline'))
       : failed ? this._tr('修改尚未保存', 'Unsaved changes')
-      : remote ? this._tr('另一端已更新，输入内容尚未应用', 'Remote update · Unapplied input')
+      : remote ? this._tr('户型已在别处更新，这里的修改还没应用', 'Plan updated elsewhere. Local edits are still pending.')
       : this._bindingsPending && !this._loadError ? this._tr('灯位待同步', 'Light bindings pending')
       : this._tr('同步失败', 'Sync failed');
     const retry = bar.querySelector('button');
@@ -504,7 +507,7 @@ class HouseControlPanel extends HTMLElement {
     if (this._formDirty && !pending && this._activePlanId && !automatic) {
       this._openConfirmModal({
         title: this._tr('重新载入户型', 'Reload plan'),
-        message: this._tr('重新载入会放弃表单里尚未应用的内容。', 'Reloading discards unapplied form changes.'),
+        message: this._tr('重新载入后，尚未应用的修改会丢失。', 'Reloading discards unapplied form changes.'),
         confirmLabel: this._tr('放弃输入并载入', 'Discard input and reload'),
         danger: true,
         onConfirm: () => this._loadHAPlan(this._activePlanId),
@@ -677,7 +680,7 @@ class HouseControlPanel extends HTMLElement {
               <button class="btn" id="lowQBtn" type="button" hidden>${this._tr('省电', 'Low-Q')}</button>
               <button class="btn" id="copyPromptBtn" type="button" hidden>${this._tr('复制 AI 提示词', 'Copy AI Prompt')}</button>
               <button class="btn primary" id="enterEditBtn" type="button">${this._tr('✎ 编辑户型', '✎ Edit')}</button>
-              <button class="btn primary" id="donePublishBtn" type="button" hidden>${this._tr('✓ 完成并发布', '✓ Publish')}</button>
+              <button class="btn primary" id="donePublishBtn" type="button" hidden>${this._tr('✓ 发布户型', '✓ Publish')}</button>
               <button class="btn" id="exitEditBtn" type="button" hidden>${this._tr('完成编辑', 'Done')}</button>
               <span class="live-pill" id="livePill" hidden><span class="live-dot"></span>${this._tr('实时同步', 'Live')}</span>
             </div>
@@ -691,7 +694,7 @@ class HouseControlPanel extends HTMLElement {
           <div class="fallback" id="webglFallback" hidden>
             <div>
               <h2>${this._tr('WebGL 2 不可用', 'WebGL 2 Unavailable')}</h2>
-              <p>${this._tr('请检查浏览器 WebGL 2 硬件加速。右侧校验、绑定与导入导出仍可使用。', 'Check WebGL 2 support. Right-side controls remain active.')}</p>
+              <p>${this._tr('请检查浏览器是否支持 WebGL 2，并开启硬件加速。你仍可检查户型、绑定灯光或导入导出文件。', 'Check WebGL 2 support. Right-side controls remain active.')}</p>
             </div>
           </div>
           <div class="bottom-dock">
@@ -1045,7 +1048,7 @@ class HouseControlPanel extends HTMLElement {
       return;
     }
     if (this._lightPlan.hasStaleBindings) {
-      this._toast(this._tr('部分灯位已移除，请复核设备绑定', 'Some light anchors are missing. Review bindings.'));
+      this._toast(this._tr('部分灯位已移除，请检查灯光绑定', 'Some light anchors are missing. Review bindings.'));
     }
     this._lights = createLightController(this._lightPlan,
       createHomeAssistantLights(() => this._hass), () => this._refreshControls());
@@ -1165,7 +1168,7 @@ class HouseControlPanel extends HTMLElement {
     const base = this._zh() ? HA_AI_PROMPT_ZH : HA_AI_PROMPT_EN;
     if (!this._activePlanId) return base;
     const targetNote = this._zh()
-      ? `\n\n目标户型 ID：${this._activePlanId}（请直接更新或写入此草稿，无需新建其他 ID）。`
+      ? `\n\n请直接更新户型 ${this._activePlanId} 的草稿，不要另建户型。`
       : `\n\nTarget plan_id: ${this._activePlanId} (update this draft directly instead of creating another ID).`;
     return base + targetNote;
   }
@@ -1178,14 +1181,14 @@ class HouseControlPanel extends HTMLElement {
       : `<span class="badge">${this._tr('点击下方按钮复制', 'Click Copy below')}</span>`;
     const backdrop = this._openModal(`
       <div class="modal-head">
-        <h2>${this._tr('AI 户型建模提示词', 'AI Floor Plan Modeling Prompt')}</h2>
+        <h2>${this._tr('用 AI 创建户型', 'AI Floor Plan Modeling Prompt')}</h2>
         <div class="row">${badge}<button class="btn" data-modal-close type="button" aria-label="Close">✕</button></div>
       </div>
       <div class="modal-body">
         <ol class="guide-steps">
           <li>${this._tr('在 HA「设置 → 设备与服务」启用官方 <b>Model Context Protocol Server</b>，并勾选 <b>Arvol</b>。', 'Enable the built-in HA <b>Model Context Protocol Server</b> and allow <b>Arvol</b>.')}</li>
-          <li>${this._tr('把下方提示词和你的住宅户型平面图一起发给已连接 HA MCP 的视觉 AI（如 Claude / Cursor / Codex）。', 'Send this prompt with your floor plan image to a vision-capable AI client connected to HA MCP.')}</li>
-          <li>${this._tr('草稿保存后，打开「我的户型 → 配置进度」，核对模型，选择绑定灯光或跳过，再确认发布。', 'In My plans, open Setup. Review the draft, link lights or skip, then confirm publication.')}</li>
+          <li>${this._tr('在支持识图的 AI 助手里连接 Home Assistant，再把下面的提示词和户型图一起发给它。', 'Send this prompt with your floor plan image to a vision-capable AI client connected to HA MCP.')}</li>
+          <li>${this._tr('草稿生成后，在「我的户型」里打开「配置进度」。核对模型后就能发布，灯光可以稍后再绑定。', 'In My plans, open Setup. Review the draft, link lights or skip, then confirm publication.')}</li>
         </ol>
         <textarea class="prompt-area" id="aiPromptArea" spellcheck="false">${esc(text)}</textarea>
       </div>
@@ -1198,7 +1201,7 @@ class HouseControlPanel extends HTMLElement {
     const area = backdrop.querySelector('#aiPromptArea');
     const copyBtn = backdrop.querySelector('#modalCopyBtn');
     if (copiedOnOpen) {
-      this._toast(this._tr('已复制 AI 建模提示词！去发给连接 HA MCP 的 AI 吧', 'Copied AI modeling prompt!'));
+      this._toast(this._tr('已复制提示词', 'Prompt copied'));
     }
     copyBtn.onclick = async () => {
       const ok = await this._copyText(area.value, area);
@@ -1248,8 +1251,8 @@ class HouseControlPanel extends HTMLElement {
     if (this._mode === 'edit' && this._formDirty && !this._screenName) {
       this._openConfirmModal({
         title: tr('离开编辑器', 'Leave editor'),
-        message: tr('表单中尚未应用的更改将丢失。','Unapplied changes in the form will be lost.'),
-        confirmLabel: tr('放弃输入并离开','Discard and leave'), danger: true,
+        message: tr('离开后，尚未应用的修改会丢失。','Unapplied changes in the form will be lost.'),
+        confirmLabel: tr('放弃修改并离开','Discard and leave'), danger: true,
         onConfirm: () => { this._renderSidebar(); return this._flow(action, id, extra); },
       });
       return;
@@ -1343,11 +1346,15 @@ class HouseControlPanel extends HTMLElement {
       <div class="modal-body">
         <div class="hc-import">${floorDrawing(initial)}
           <div><b>${esc(initial.name || initial.id)}</b>
-          <small>${approx}${stats?.totalAreaM2 ?? '–'} m² · ${stats?.rooms ?? 0} ${this._tr('个空间', 'spaces')} · ${lightCount} ${this._tr('个灯位', 'lights')}</small></div>
+          <small class="hc-facts">
+            <span>${approx}${stats?.totalAreaM2 ?? '–'} m²</span>
+            <span>${stats?.rooms ?? 0} ${this._tr('个空间', 'spaces')}</span>
+            <span>${lightCount} ${this._tr('个灯位', 'lights')}</span>
+          </small></div>
         </div>
         <div class="field"><label for="newPlanName">${this._tr('户型名称', 'Name')}</label><input class="ctrl" id="newPlanName" maxlength="120" type="text" placeholder="${this._tr('例如：我的家', 'e.g. My Home')}" value="${this._tr('我的住宅', 'My Home')}"></div>
         <div class="field"><label for="newPlanId">${this._tr('户型 ID', 'Plan ID')}</label><input class="ctrl" id="newPlanId" maxlength="64" type="text" placeholder="my_home" value="my_home"></div>
-        <p>${this._tr('新草稿独立保存，不会覆盖已有户型，也不会自动绑定设备。', 'Creates a separate draft without replacing plans or linking devices.')}</p>
+        <p>${this._tr('将创建一份新草稿，保留原有户型。灯光需要另行绑定。', 'Creates a separate draft without replacing plans or linking devices.')}</p>
       </div>
       <div class="modal-foot">
         <button class="btn subtle" data-modal-close type="button">${this._tr('取消', 'Cancel')}</button>
@@ -1376,7 +1383,7 @@ class HouseControlPanel extends HTMLElement {
         return;
       }
       if (this._plans.some(p => p.id === planId)) {
-        idIn.setCustomValidity(this._tr('该户型 ID 已存在', 'This plan ID already exists'));
+        idIn.setCustomValidity(this._tr('这个户型 ID 已在使用', 'This plan ID already exists'));
         idIn.reportValidity();
         idIn.setCustomValidity('');
         return;
@@ -1437,15 +1444,15 @@ class HouseControlPanel extends HTMLElement {
     const planId = this._activePlanId;
     if (!planId || (!this._hasDraft && !this._pendingDraft)) return;
     this._openConfirmModal({
-      title: this._tr('确认发布正式户型', 'Publish Floor Plan'),
+      title: this._tr('发布户型', 'Publish plan'),
       message: this._tr(
-        `确认将草稿「${this._activePlanId}」发布为正式户型？发布后所有引用该户型的仪表盘卡片将自动同步更新。`,
-        `Publish draft "${this._activePlanId}" live? All dashboard cards using this plan will auto-refresh.`,
+        `发布「${this._activePlanId}」的草稿？使用这个户型的仪表板卡片也会更新。`,
+        `Publish the draft for “${this._activePlanId}”? Dashboard cards using this plan will update automatically.`,
       ),
-      confirmLabel: this._tr('确认发布', 'Publish Live'),
+      confirmLabel: this._tr('确认发布', 'Publish'),
       onConfirm: async () => {
         if (await this._commitPlanAction(planId, 'publish', { confirm: true })) {
-          this._toast(this._tr('已正式发布', 'Published live!'));
+          this._toast(this._tr('户型已发布', 'Plan published'));
           if (exitAfterPublish) await this._flow('guide', planId);
         }
       },
@@ -1552,7 +1559,7 @@ class HouseControlPanel extends HTMLElement {
           }
           if (!await this._loadHAPlan(pid, { keepCamera: !firstPlan, bindingsOnly: action === 'bindings_saved', background: true })) return;
           if (this._screenName) this._screen('guide');
-          this._toast(this._tr(`实时同步：${pid}（${action}）`, `Live update: ${pid} (${action})`));
+          this._toast(this._tr(`「${pid}」已同步`, `Live update: ${pid} (${action})`));
         }
       }, 'house_control_plan_updated');
       if (current()) {
@@ -1606,7 +1613,7 @@ class HouseControlPanel extends HTMLElement {
       sel.add(option);
     }
     for (const s of samples) {
-      sel.add(new Option(this._tr('示例 · ' + s.zh, 'Sample · ' + s.en), 'template:' + s.id));
+      sel.add(new Option(this._tr('示例户型 ' + s.zh, 'Sample plan ' + s.en), 'template:' + s.id));
     }
 
     sel.value = this._selectedPlan;
@@ -1749,7 +1756,7 @@ class HouseControlPanel extends HTMLElement {
       if (this.isConnected) {
         this._updateTopbarState();
         void this._refreshRevisions(this._activePlanId);
-        this._toast(this._tr('修改已自动保存至草稿', 'Saved changes to draft'));
+        this._toast(this._tr('草稿已保存', 'Saved changes to draft'));
       }
       return true;
     } catch (err) {
@@ -1758,7 +1765,7 @@ class HouseControlPanel extends HTMLElement {
       if (this.isConnected && err.code === 'REVISION_CONFLICT') {
         this._openConfirmModal({
           title: this._tr('草稿版本冲突', 'Draft changed elsewhere'),
-          message: this._tr('你的修改尚未保存。取消后可在「对照户型图」导出副本，或放弃本地修改并重新加载。', 'Changes were not saved. Cancel to export a copy under Tools, or discard local edits and reload.'),
+          message: this._tr('修改还没保存。要保留这些修改，请点「取消」，再到「对照户型图」导出副本。重新加载会丢失本地修改。', 'Changes were not saved. Cancel to export a copy under Tools, or discard local edits and reload.'),
           confirmLabel: this._tr('放弃本地修改并重新加载', 'Discard local edits and reload'),
           danger: true,
           onConfirm: async () => {
@@ -1858,31 +1865,31 @@ class HouseControlPanel extends HTMLElement {
     const st = val.stats || { rooms: 0, walls: 0, furniture: 0, totalAreaM2: 0, sharedWalls: 0, openings: 0 };
     const sel = this._controller.findSelectedObject();
     const uncertain = this._controller.plan.metadata?.uncertainItems || [];
-    const introHtml = `<div class="tab-intro">${this._tr('调整房间名称、地板材质、家具位置尺寸与比例，并查看校验结果。', 'Edit room names, floor materials, furniture placement/size, scale, and validation.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('可以修改房间名称和地板材质，调整家具的位置、尺寸或整个户型的比例。', 'Edit room names, floor materials, furniture placement/size, scale, and validation.')}</div>`;
 
     const draftSection = this._activePlanId
       ? (this._hasDraft || this._pendingDraft
           ? `<div class="draft-banner">
-              <div style="font-size:12.5px;font-weight:600">${this._tr('当前正在预览草稿 · 确认无误后发布到仪表盘', 'Viewing Draft · Confirm to publish live')}</div>
+              <div style="font-size:12.5px;font-weight:600">${this._tr('正在编辑草稿。发布后，仪表板上的户型才会更新。', 'Editing a draft. Publish to update your dashboards.')}</div>
               <div class="row">
-                <button class="btn primary" id="publishBtn">${this._tr('完成并发布', 'Publish')}</button>
+                <button class="btn primary" id="publishBtn">${this._tr('发布户型', 'Publish')}</button>
                 <button class="btn" id="repairBtn">${this._tr('自动修复', 'Repair')}</button>
                 <button class="btn danger" id="discardBtn">${this._tr('放弃草稿', 'Discard')}</button>
               </div>
             </div>`
           : `<div class="row" style="justify-content:space-between">
-              <span class="badge ok">${this._tr('已发布版本 Published', 'Published')}</span>
+              <span class="badge ok">${this._tr('已发布', 'Published')}</span>
               <span style="font-size:11.5px;color:var(--muted)">plan_id: <code>${esc(this._activePlanId)}</code></span>
             </div>`)
       : `<div class="draft-banner">
-          <div style="font-size:12px">${this._tr('当前为内置示例。点击上方「+ 新建」或直接让连接 HA MCP 的 AI 根据户型图生成你的住宅。', 'Viewing built-in sample. Click + New or ask your MCP AI client to model your home.')}</div>
+          <div style="font-size:12px">${this._tr('这是示例户型。要编辑自己的家，请在「我的户型」里新建户型。', 'Viewing built-in sample. Click + New or ask your MCP AI client to model your home.')}</div>
         </div>`;
 
     let inspectorHtml = '';
     if (!sel) {
       inspectorHtml = `
         <h3>${this._tr('编辑模型', 'Edit Model')}</h3>
-        <div style="color:var(--muted);font-size:12px">${this._tr('点击 3D 模型中的房间或家具即可编辑；拖动已选中的家具可在地面平移。', 'Click any room or furniture to edit; drag selected furniture on the floor.')}</div>
+        <div style="color:var(--muted);font-size:12px">${this._tr('点选房间或家具进行编辑。选中家具后，拖动就能移动它。', 'Click any room or furniture to edit; drag selected furniture on the floor.')}</div>
         <div class="field"><label>${this._tr('全屋地板', 'All Floors')}</label>
           <select class="ctrl" id="allFloorMat">
             ${Object.values(FLOOR_MATERIALS).map((m) => `<option value="${m.id}">${m.zh} (${m.name})</option>`).join('')}
@@ -1890,12 +1897,12 @@ class HouseControlPanel extends HTMLElement {
         </div>
         <div class="row"><button class="btn primary" id="applyAllFloorBtn">${this._tr('应用到所有房间', 'Apply to all rooms')}</button></div>
         <div class="field"><label>${this._tr('比例校准', 'Scale')}</label><input class="ctrl" id="scaleFactorIn" type="number" step="0.01" value="1.00" min="0.2" max="5"></div>
-        <div class="row"><button class="btn" id="applyScaleBtn">${this._tr('按倍率校准比例', 'Calibrate scale')}</button></div>
+        <div class="row"><button class="btn" id="applyScaleBtn">${this._tr('应用缩放比例', 'Calibrate scale')}</button></div>
       `;
     } else if (sel.kind === 'room') {
       const rm = sel.object;
       inspectorHtml = `
-        <h3>${this._tr('房间', 'Room')} · ${esc(rm.id)}</h3>
+        <h3>${this._tr('房间', 'Room')} <code>${esc(rm.id)}</code></h3>
         <div class="field"><label>${this._tr('名称', 'Name')}</label><input class="ctrl" id="roomNameIn" value="${esc(rm.name)}"></div>
         <div class="field"><label>${this._tr('地板', 'Floor')}</label>
           <select class="ctrl" id="roomMatIn">
@@ -1917,7 +1924,7 @@ class HouseControlPanel extends HTMLElement {
       const d = val.normalized?.floors.find(floor => floor.id === sel.floorId)
         ?.furniture.find(item => item.id === f.id)?.dimensions || f.dimensions || {};
       inspectorHtml = `
-        <h3>${this._tr('家具', 'Furniture')} · ${esc(f.id)}</h3>
+        <h3>${this._tr('家具', 'Furniture')} <code>${esc(f.id)}</code></h3>
         <div class="grid-2">
           <label style="font-size:11px;color:var(--muted)">X (m)<input class="ctrl" id="fx" type="number" step="0.05" value="${f.position[0]}"></label>
           <label style="font-size:11px;color:var(--muted)">Z (m)<input class="ctrl" id="fz" type="number" step="0.05" value="${f.position[1]}"></label>
@@ -1937,11 +1944,11 @@ class HouseControlPanel extends HTMLElement {
       `;
     }
 
-    const badge = val.valid ? `<span class="badge ok">✓ ${this._tr('校验通过', 'Valid')}</span>` : `<span class="badge err">${val.errorCount} Errors</span>`;
+    const badge = val.valid ? `<span class="badge ok">✓ ${this._tr('校验通过', 'Valid')}</span>` : `<span class="badge err">${val.errorCount} ${this._tr('项错误', 'errors')}</span>`;
     const issuesHtml = [
       ...val.issues.map((i) => `<div class="issue ${i.severity}"><b>${esc(i.code)}</b>: ${esc(i.message)}<small>${esc(i.suggestion || '')}</small></div>`),
       ...uncertain.map((u) => `<div class="issue"><b>${this._tr('待确认', 'Uncertain')}</b>: ${esc(u.message)}</div>`),
-    ].join('') || `<div class="issue">${this._tr('无几何或结构错误。', 'No validation issues.')}</div>`;
+    ].join('') || `<div class="issue">${this._tr('未发现模型错误。', 'No validation issues.')}</div>`;
 
     body.innerHTML = `
       ${introHtml}
@@ -1959,7 +1966,7 @@ class HouseControlPanel extends HTMLElement {
         </div>
       </section>
       <section class="card">${inspectorHtml}</section>
-      <section class="card"><h3>${this._tr('校验与待确认', 'Validation')} ${badge}</h3><div class="issue-list">${issuesHtml}</div></section>
+      <section class="card"><h3>${this._tr('检查结果', 'Validation')} ${badge}</h3><div class="issue-list">${issuesHtml}</div></section>
     `;
 
     body.querySelector('#undoBtn').onclick = () => this._controller.undo();
@@ -1970,7 +1977,7 @@ class HouseControlPanel extends HTMLElement {
     if (body.querySelector('#repairBtn')) {
       body.querySelector('#repairBtn').onclick = () => {
         const res = this._controller.repair();
-        this._toast(this._tr(`自动修复完成（${res.repairCount} 项）`, `Repaired ${res.repairCount} item(s)`));
+        this._toast(this._tr(`已修复 ${res.repairCount} 项问题`, `Repaired ${res.repairCount} item(s)`));
       };
     }
     if (body.querySelector('#discardBtn')) {
@@ -1978,7 +1985,7 @@ class HouseControlPanel extends HTMLElement {
         this._openConfirmModal({
           title: this._tr('放弃未发布草稿', 'Discard Draft'),
           message: this._tr(
-            `确认放弃「${this._activePlanId}」当前的未发布草稿？已发布的正式版本不会受影响。`,
+            `放弃「${this._activePlanId}」的草稿？已发布的版本不受影响。`,
             `Discard the active draft for "${this._activePlanId}"? Your published plan will not be affected.`,
           ),
           confirmLabel: this._tr('确认放弃', 'Discard'),
@@ -2019,9 +2026,9 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderBindingsTab(body) {
-    const introHtml = `<div class="tab-intro">${this._tr('将户型中的房间与灯具锚点绑定到 Home Assistant 区域与真实灯光实体。', 'Link rooms and light anchors in your plan to real Home Assistant areas and light entities.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('为房间选择对应的 Home Assistant 区域，再为每个灯位选择灯具或开关。', 'Link rooms and light anchors in your plan to real Home Assistant areas and light entities.')}</div>`;
     if (!this._activePlanId) {
-      body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('设备绑定', 'HA Bindings')}</h3><p style="color:var(--muted);font-size:12.5px">${this._tr('请先选择或创建一个已保存的 HA 户型后再绑定 Home Assistant 区域与灯具。', 'Select or create a saved HA plan first.')}</p></section>`;
+      body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('设备绑定', 'HA Bindings')}</h3><p style="color:var(--muted);font-size:12.5px">${this._tr('请先选择已保存的户型，或新建一个户型。', 'Select or create a saved HA plan first.')}</p></section>`;
       return;
     }
 
@@ -2046,24 +2053,24 @@ class HouseControlPanel extends HTMLElement {
       return `<div class="bind-row">
         <b>${esc(a.name || a.id)} <small>(${esc(a.id)})</small></b>
         <select class="ctrl" data-entity-anchor="${esc(a.id)}">
-          <option value="">— ${this._tr('未绑定灯具（演示）', 'Unbound')} —</option>
+          <option value="">— ${this._tr('未绑定灯具', 'Unbound')} —</option>
           ${lights.map((e) => `<option value="${esc(e.entity_id)}" ${e.entity_id === current ? 'selected' : ''}>${esc(e.name)} (${esc(e.entity_id)})</option>`).join('')}
         </select>
       </div>`;
-    }).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('此户型暂无灯具锚点（可在 AI 对话中让 AI 添加各房间灯光锚点）。', 'No light anchors yet.')}</div>`;
+    }).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('这个户型还没有灯位。可以请 AI 助手根据灯具的位置补上。', 'No light anchors yet.')}</div>`;
 
     body.innerHTML = `
       ${introHtml}
       <section class="card">
-        <h3>${this._tr('智能匹配建议', 'Auto-Match HA Registry')}</h3>
-        <div style="font-size:12px;color:var(--muted)">${this._tr('绑定单独保存，确认后会立即影响工作台和已发布卡片中的真实灯光控制。', 'Saving links takes effect immediately for real lights in Studio and published cards.')}</div>
+        <h3>${this._tr('设备绑定', 'Device links')}</h3>
+        <div style="font-size:12px;color:var(--muted)">${this._tr('绑定会单独保存，立即在工作台和已发布的卡片中生效。请先核对每个灯位对应的设备。', 'Saving links takes effect immediately for real lights in Studio and published cards.')}</div>
         <div class="row">
-          <button class="btn" id="suggestBtn">${this._tr('自动匹配 HA 区域/灯具', 'Suggest Matches')}</button>
-          <button class="btn primary" id="saveBindBtn">${this._tr('确认并保存绑定', 'Confirm & Save')}</button>
+          <button class="btn" id="suggestBtn">${this._tr('自动匹配', 'Suggest Matches')}</button>
+          <button class="btn primary" id="saveBindBtn">${this._tr('保存绑定', 'Save links')}</button>
         </div>
       </section>
-      <section class="card"><h3>${this._tr('灯具实体绑定', 'Light Entity Bindings')}</h3>${anchorRows}</section>
-      <section class="card"><h3>${this._tr('房间 ↔ HA 区域映射', 'Room ↔ HA Area')}</h3>${roomRows}</section>
+      <section class="card"><h3>${this._tr('灯位与设备', 'Light Entity Bindings')}</h3>${anchorRows}</section>
+      <section class="card"><h3>${this._tr('房间与区域', 'Room ↔ HA Area')}</h3>${roomRows}</section>
     `;
 
     body.querySelector('#suggestBtn').onclick = async () => {
@@ -2073,7 +2080,7 @@ class HouseControlPanel extends HTMLElement {
         const suggestions = await this._hass.callWS({ type: 'house_control/bindings/suggest', plan_id: planId });
         if (this._activePlanId !== planId || this._tab !== 'bindings') return;
         this._suggestions = suggestions;
-        this._toast(this._tr('已生成中英文匹配建议，请核对后点「确认并保存绑定」', 'Suggestions generated! Review and click Confirm & Save.'));
+        this._toast(this._tr('请核对匹配结果，再点「保存绑定」', 'Review the matches, then select Save links.'));
         this._renderBindingsTab(body);
       } catch (err) {
         this._toast(err.message || 'Suggest failed');
@@ -2102,7 +2109,7 @@ class HouseControlPanel extends HTMLElement {
         this._remoteChanged = false;
         this._bindingsPending = null;
         this._rebuildLightState();
-        this._toast(this._tr('绑定已保存，仪表板卡片将自动同步', 'Bindings saved!'));
+        this._toast(this._tr('已保存绑定', 'Links saved'));
         await this._flow('guide', planId);
       } catch (err) {
         this._toast(err.message || 'Save bindings failed');
@@ -2111,19 +2118,19 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderRevisionsTab(body) {
-    const introHtml = `<div class="tab-intro">${this._tr('查看已发布的历史快照，可随时将任意旧版本恢复到草稿重新编辑。', 'Browse saved snapshots and restore any previous revision back to draft.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('恢复旧版本会替换当前草稿。重新发布前，仪表板上的户型不会改变。', 'Browse saved snapshots and restore any previous revision back to draft.')}</div>`;
     if (!this._activePlanId) {
       body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('历史版本', 'Revisions')}</h3><p style="color:var(--muted);font-size:12px">${this._tr('请先选择一个已保存的户型。', 'Select a saved plan first.')}</p></section>`;
       return;
     }
     const rows = this._revisions.map((rev) => `
       <div class="rev-row">
-        <div><b>${esc(rev.revisionId)}</b> · r${rev.planRevision}<div style="font-size:11px;color:var(--muted)">${esc(rev.reason)} · ${esc((rev.createdAt || '').slice(0, 19).replace('T', ' '))}</div></div>
+        <div><b>${esc(rev.revisionId)}</b> <span>${this._tr(`（第 ${rev.planRevision} 版）`, `(v${rev.planRevision})`)}</span><div style="font-size:11px;color:var(--muted)">${esc(rev.reason)} <time>${esc((rev.createdAt || '').slice(0, 19).replace('T', ' '))}</time></div></div>
         <button class="btn" data-restore="${esc(rev.revisionId)}">${this._tr('恢复', 'Restore')}</button>
       </div>
-    `).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('暂无历史快照。', 'No revisions yet.')}</div>`;
+    `).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('还没有可恢复的版本。', 'No revisions yet.')}</div>`;
 
-    body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('版本历史与回滚', 'Revision History')}</h3>${rows}</section>`;
+    body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('历史版本', 'Revision History')}</h3>${rows}</section>`;
     body.querySelectorAll('[data-restore]').forEach((btn) => {
       btn.onclick = async () => {
         const revId = btn.dataset.restore;
@@ -2143,12 +2150,12 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderToolsTab(body) {
-    const introHtml = `<div class="tab-intro">${this._tr('在本地叠加原户型图核对尺寸比例，或导入导出 JSON / YAML 户型文件。', 'Overlay your original floor plan locally to verify proportions, or import/export JSON & YAML.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('在俯视图中对照原图检查尺寸，也可以导入或导出户型文件。', 'Overlay your original floor plan locally to verify proportions, or import/export JSON & YAML.')}</div>`;
     body.innerHTML = `
       ${introHtml}
       <section class="card">
-        <h3>${this._tr('原户型图叠层核对（仅本地）', 'Local Floor Plan Underlay')}</h3>
-        <div style="font-size:12px;color:var(--muted)">${this._tr('在俯视图下叠加你的原户型图片核对尺寸与墙体。图片仅保留在浏览器内存，绝不上传服务器。', 'Overlay your original floor plan image in Top View to verify accuracy. Stays 100% local in browser memory.')}</div>
+        <h3>${this._tr('对照户型图', 'Local Floor Plan Underlay')}</h3>
+        <div style="font-size:12px;color:var(--muted)">${this._tr('选择原图，叠加到俯视图上核对墙体位置。图片只在当前浏览器中使用，不会上传。', 'Overlay your original floor plan image in Top View to verify accuracy. Stays 100% local in browser memory.')}</div>
         <div class="row">
           <button class="btn" id="pickUnderlayBtn">${this._tr('选择户型图片', 'Pick Image')}</button>
           <button class="btn danger" id="clearUnderlayBtn" ${this._underlayUrl ? '' : 'disabled'}>${this._tr('清除底图', 'Clear')}</button>
@@ -2158,7 +2165,7 @@ class HouseControlPanel extends HTMLElement {
         <div class="field"><label>${this._tr('缩放', 'Scale')}</label><input type="range" id="underlaySc" min="0.4" max="2.0" step="0.02" value="${this._underlayScale}"></div>
       </section>
       <section class="card">
-        <h3>${this._tr('JSON / YAML 导入与导出', 'Import / Export')}</h3>
+        <h3>${this._tr('导入 / 导出', 'Import / Export')}</h3>
         <div class="row">
           <button class="btn" id="importBtn">${this._tr('导入到草稿', 'Import')}</button>
           <button class="btn" id="exportJsonBtn">${this._tr('导出 JSON', 'Export JSON')}</button>

@@ -1,10 +1,10 @@
 # Arvol user guide
 
-[Home](../README.md) · **English** · [简体中文](GUIDE.zh-CN.md)
+[Home](../README.md) &emsp; **English** / [简体中文](GUIDE.zh-CN.md)
 
 Administrators can open **Arvol** in the sidebar to create and publish plans in **Arvol Studio**. Add an **Arvol** card to the dashboard you use every day. Both views use the plans and light bindings stored in Home Assistant.
 
-[Installation](#installation) · [Studio](#opening-studio) · [AI modeling](#modeling-from-an-image) · [Dashboard](#dashboard-cards) · [YAML](#card-options) · [Updates](#updates-and-rollback) · [Development](#local-development)
+[Installation](#installation) &ensp; [Studio](#opening-studio) &ensp; [AI modeling](#modeling-from-an-image) &ensp; [Dashboard](#dashboard-cards) &ensp; [YAML](#card-options) &ensp; [Updates](#updates-and-rollback) &ensp; [Development](#local-development)
 
 ## Installation
 
@@ -53,7 +53,7 @@ The AI service you choose receives anything you send it. Its tools can read floo
 ![Studio shows the current draft and five setup steps](screenshots/readme/guide-en.png)
 
 - **Start review** opens a top view and a 3D view. Check doors, windows, walls and proportions. **White model** is available during review and editing. Confirming a review or skipping lights applies to the current revision in this browser. Review again after editing.
-- **Link lights → Suggest Matches** proposes Home Assistant areas and entities. Verify each match before **Confirm & Save**. The bindings are separate from the model and can affect live controls immediately. If you only need the 3D view, choose **Skip for now** when offered.
+- **Link lights → Suggest Matches** proposes Home Assistant areas and entities. Verify each match before **Save links**. The bindings are separate from the model and can affect live controls immediately. If you only need the 3D view, choose **Skip for now** when offered.
 - **Publish** updates cards that follow the published version. Adding a card to a dashboard is a separate step. A newer draft stays available in **Edit** and **Setup**.
 
 ## Dashboard cards

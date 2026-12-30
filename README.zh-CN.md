@@ -7,57 +7,59 @@
 
 <h1 align="center">Arvol</h1>
 
-<p align="center">在 Home Assistant 的 3D 户型图上，直接控制家里的灯。</p>
+<p align="center">在 Home Assistant 的 3D 户型图上开关灯、调亮度。</p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> &nbsp; · &nbsp;
-  <a href="#安装">安装</a> · <a href="docs/GUIDE.zh-CN.md">使用指南</a> · <a href="https://github.com/waychane/arvol/releases/latest">更新记录</a>
+  <a href="README.md">English</a> / <strong>简体中文</strong> &emsp;
+  <a href="#安装">安装</a> &ensp; <a href="docs/GUIDE.zh-CN.md">使用指南</a> &ensp; <a href="https://github.com/waychane/arvol/releases/latest">更新记录</a>
 </p>
 
 ![「南窗」的桌面和手机界面。三盏灯亮着，客厅主灯的亮度为 68%。](docs/screenshots/readme/cards-zh.png)
 
-在图上选一盏灯，按电源键开关，转动旋钮调节亮度。点底部的房间名，就能单独查看这个房间的灯。
+在户型图上选一盏灯，按电源键开灯或关灯，转动旋钮调节亮度。只想看客厅的灯，就点底部的「客厅」。
 
-从 Home Assistant 侧边栏打开 **Arvol**，在工作台（Arvol Studio）里创建户型、绑定灯具。把**卡片**放到仪表板上，手机、平板和电脑都能用。
+从 Home Assistant 侧边栏打开 **Arvol**，在工作台里建好户型，把图上的灯位和家里的灯一一对应。再把 Arvol 卡片加到仪表板上，平时就能用手机、平板或电脑控制灯光。
 
 ## 安装
 
-安装 v0.7.1 或更早版本时，请搜索 **House Control** 或 **House Control 3D Floor Plan**。已安装的用户[直接更新](docs/GUIDE.zh-CN.md#更新与回退)即可保留原有户型、灯光绑定和仪表板卡片。
+如果已经装过 **House Control** 或 **House Control 3D Floor Plan**（v0.7.1 及更早版本），[直接更新](docs/GUIDE.zh-CN.md#更新与回退)即可。原来的户型、灯光绑定和仪表板卡片都会保留。
 
 <!-- ha-marketplace:exclude-start -->
 [![在 Home Assistant Marketplace 中打开 Arvol](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=arvol&category=integration)
 
-Home Assistant 2026.11 及以上版本可通过 **Marketplace** 安装。旧版用户可[在 HACS 中打开仓库](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=arvol&category=integration)。如果链接无法打开，也可以[手动添加仓库](docs/GUIDE.zh-CN.md#安装)。
+Home Assistant 2026.11 及以上版本用 **Marketplace** 安装，更早的版本请[在 HACS 中打开仓库](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=arvol&category=integration)。链接打不开时，可以[手动添加仓库](docs/GUIDE.zh-CN.md#安装)。
 <!-- ha-marketplace:exclude-end -->
 
 1. 安装 **Arvol** 集成，然后重启 Home Assistant。
 2. 前往[设置 → 设备与服务 → 添加集成](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)，选择 **Arvol**。
-3. 刷新页面，用管理员账号打开侧边栏的 **Arvol**。集成会自动注册仪表板卡片。
+3. 刷新页面，用管理员账号从侧边栏打开 **Arvol**。仪表板卡片随集成一起安装。
 
-**先试试「南窗」。** 首次打开时点「体验示例」，就能试用这套约 72 ㎡ 的[示例户型](examples/plans/southlight.json)。七盏灯都在本地模拟，体验时不会保存户型，也不会控制家里的设备。
+想先看看效果，可以在首次打开时点「体验示例」。[「南窗」](examples/plans/southlight.json)是一套约 72 平方米的示例户型，七盏灯都在本地模拟。试用时不会保存户型，也不会开关家里的灯。
 
 ## 创建自己的户型
 
 [![首次使用时，可以从「南窗」模板、户型文件或平面图开始](docs/screenshots/readme/welcome-zh.png)](docs/screenshots/readme/welcome-zh.png)
 
-| 已有资料 | 从哪里开始 |
+| 手头的资料 | 在工作台里怎么选 |
 | --- | --- |
-| 暂时没有图纸 | **以南窗为模板**，复制房间布局和灯位，创建一份独立草稿。 |
-| 户型文件 | **导入户型**，选择 Arvol 格式的 [JSON 或 YAML 文件](examples/plans/)，填写新的户型 ID，例如 `my_home`。 |
-| 户型平面图 | **用 AI 创建**，把工作台提供的提示词和图纸一起发给[支持看图的 MCP 客户端](docs/GUIDE.zh-CN.md#根据平面图建模)。只有这种方式需要 AI。 |
+| 暂时没有图纸 | 选「以南窗为模板」，在示例的房间布局和灯位基础上修改。 |
+| Arvol 户型文件 | 选「导入户型」，打开 [JSON 或 YAML 文件](examples/plans/)，填写新的户型 ID，例如 `my_home`。 |
+| 户型平面图 | 选「用 AI 创建」，把提示词和图纸一起发给[支持看图和调用 MCP 工具的 AI 助手](docs/GUIDE.zh-CN.md#根据平面图建模)。 |
 
-体验完示例，点 **⋯ → 我的户型** 回到创建页。如果已经保存过户型，再点「新建户型」。
+看完示例后，点「⋯ → 我的户型」。如果已有户型，再点「新建户型」。
 
 ## 从草稿到仪表板
 
 [![在俯视图中切换到白模，核对房间、门窗和朝向](docs/screenshots/readme/white-zh.png)](docs/screenshots/readme/white-zh.png)
 
-1. **核对模型。** 在[配置进度](docs/screenshots/readme/guide-zh.png)里点「开始核对」。切到俯视图检查门窗位置，再转动模型查看空间比例。核对无误后点「确认已核对」。
-2. **按需绑定灯光。** 点「绑定灯光 → 自动匹配 HA 区域/灯具」，逐项核对后点「确认并保存绑定」。绑定可能立即生效。只想展示模型，可以点「稍后再说」。
-3. **发布户型。** 确认发布后，引用发布版的卡片会自动更新。
-4. **添加到仪表板。** 选择仪表板和视图，检查[卡片预览](docs/screenshots/readme/dashboard-zh.png)，再点「添加卡片 → 打开仪表板」。
+1. **核对模型**　在[配置进度](docs/screenshots/readme/guide-zh.png)里点「开始核对」。先看俯视图，检查门窗位置，再切回 3D，转动模型看房间比例。确认无误后点「核对完成」。
+2. **配置灯光（可选）**　点「绑定灯光 → 自动匹配」，检查每个灯位对应的灯，再点「保存绑定」。绑定会立即生效。如果只想看户型，点「稍后再说」。
+3. **发布户型**　检查草稿后点「发布户型 → 确认发布」。如果仪表板上已有这个户型的卡片，卡片会自动更新。
+4. **添加到仪表板**　选好仪表板和视图，查看[卡片预览](docs/screenshots/readme/dashboard-zh.png)。点「添加卡片」，再点「打开仪表板」。
 
-只有一个已发布户型，且没设默认户型时，下次从侧边栏打开就会直接进入 3D。手动添加卡片时，在「我的户型」里点户型旁的「⋯」，将下面的 `my_home` 换成看到的户型 ID。
+如果只发布了一个户型，也没设默认户型，下次从侧边栏打开 Arvol 就会直接进入 3D。
+
+手动添加卡片时，在「我的户型」里点户型旁的「⋯」，用菜单里的户型 ID 替换下方的 `my_home`。
 
 ```yaml
 type: custom:ha-house-control
@@ -66,10 +68,12 @@ plan_id: my_home
 
 ## 文档
 
-- [使用指南](docs/GUIDE.zh-CN.md) · [卡片配置](docs/GUIDE.zh-CN.md#卡片配置) · [更新与回退](docs/GUIDE.zh-CN.md#更新与回退)
-- [示例户型](examples/plans/) · [建模规范](AI-MODELING.md) · [户型数据格式](src/model/schema/floorplan.schema.json)
-- [本地开发](docs/GUIDE.zh-CN.md#本地开发) · [项目架构](docs/ARCHITECTURE.md) · [测试报告](docs/TEST_REPORT.md)
+| 使用 Arvol | 户型建模 | 项目开发 |
+| --- | --- | --- |
+| [使用指南](docs/GUIDE.zh-CN.md) | [示例户型](examples/plans/) | [本地开发](docs/GUIDE.zh-CN.md#本地开发) |
+| [卡片配置](docs/GUIDE.zh-CN.md#卡片配置) | [建模规范](AI-MODELING.md) | [项目架构](docs/ARCHITECTURE.md) |
+| [更新与回退](docs/GUIDE.zh-CN.md#更新与回退) | [户型数据格式](src/model/schema/floorplan.schema.json) | [测试报告](docs/TEST_REPORT.md) |
 
 ---
 
-[MIT 许可](LICENSE) · [项目署名](NOTICE.md) · [第三方许可与声明](THIRD_PARTY_NOTICES.md)
+[MIT 许可](LICENSE) / [项目署名](NOTICE.md) / [第三方许可与声明](THIRD_PARTY_NOTICES.md)
