@@ -1,5 +1,11 @@
 # Test & Verification Report
 
+## v0.7.2 release checks
+
+Both builds passed on Node 26. All 116 Node tests and 19 Python integration tests passed with Python 3.14. The new checks cover the Arvol name, preservation of custom entry titles and compatibility with existing card and integration identifiers.
+
+The offline Chromium flow passed from first launch through dashboard setup, including direct 3D startup for a single published plan. The WebGL 2 render check produced 12 captures without console errors. These checks used test data and sent no commands to household devices.
+
 ## 1. v0.7.1 release checks
 
 Run `npm ci`, then `npm run build`, `npm run build:core` and `npm run test:all`. The release check used Node 26 and Python 3.12.
