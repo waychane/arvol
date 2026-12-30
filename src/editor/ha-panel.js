@@ -87,6 +87,7 @@ const PANEL_EXTRA_CSS = `
   --panel: #f3f4f2; --surface: #fcfcfa; --text: #242624; --muted: #626763;
   --border: #dfe1de; --accent: #222524; --accent-text: #fff; color-scheme: light;
 }
+#startupStatus { display: grid; place-items: center; height: 100%; color: #656964; }
 #toast { z-index: 72; }
 #syncNotice { z-index: 17; }
 .app {
@@ -394,6 +395,7 @@ class HouseControlPanel extends HTMLElement {
     this._controller = null;
     this._plans = [];
     this._activePlanId = null;
+    this._publishedControl = false;
     this._planSource = 'template'; // 'draft' | 'published' | 'template'
     this._hasDraft = false;
     this._hasPublished = false;
@@ -449,6 +451,7 @@ class HouseControlPanel extends HTMLElement {
         // Retire its reads and callbacks before accepting the new snapshots.
         this._loadSeq++;
         this._listSeq++;
+        this._startupRequest = null;
         this._loadingSeq = null;
         this._unsubscribeEvents();
         this._invalidateBindings();
@@ -469,6 +472,10 @@ class HouseControlPanel extends HTMLElement {
   _updateSyncNotice() {
     const bar = this.shadowRoot.getElementById('syncNotice');
     if (!bar) return;
+    const status = this.shadowRoot.getElementById('startupStatus');
+    if (status) status.textContent = !this._online ? this._tr('等待 Home Assistant 连接…', 'Waiting for Home Assistant…')
+      : this._loadError ? this._tr('暂时无法读取户型', 'Unable to load plans')
+      : this._tr('正在读取户型…', 'Loading plans…');
     const pending = Boolean(this._pendingDraft);
     const offline = !this._online;
     const failed = pending && this._saveError;
@@ -493,6 +500,7 @@ class HouseControlPanel extends HTMLElement {
     if (!this._online || this._committing || this._loadingSeq) return;
     const controller = this._controller;
     const pending = this._pendingDraft;
+    if (this._screenName === 'startup') return this._startStudio();
     if (this._formDirty && !pending && this._activePlanId && !automatic) {
       this._openConfirmModal({
         title: this._tr('重新载入户型', 'Reload plan'),
@@ -507,18 +515,32 @@ class HouseControlPanel extends HTMLElement {
     if (!this._unsubEvent) await this._subscribeEvents();
     if (!this.isConnected || controller !== this._controller || this._pendingDraft) return;
     const seq = this._loadSeq;
-    if (!await this._refreshPlanList(false) || seq !== this._loadSeq || this._pendingDraft) return;
+    const wasEmpty = this._screenName === 'home' && !this._plans.length;
+    if (!await this._refreshPlanList() || seq !== this._loadSeq || this._pendingDraft) return;
+    if (wasEmpty && this._screenName === 'home' && this._plans.length && !this._creating) {
+      await this._openInitialPlan();
+      this._updateSyncNotice();
+      return;
+    }
     if (!pending && this._failedTarget && !this._formDirty && this._plans.some(p => p.id === this._failedTarget)) {
       const samePlan = this._failedTarget === this._activePlanId;
-      await this._loadHAPlan(this._failedTarget, { keepCamera: samePlan, bindingsOnly: samePlan });
+      await this._loadHAPlan(this._failedTarget, {
+        keepCamera: samePlan, bindingsOnly: samePlan, publishedOnly: samePlan && this._publishedControl,
+      });
     } else if ((!pending || this._bindingsPending) && this._activePlanId) {
       const listed = this._plans.find(p => p.id === this._activePlanId);
-      const target = listed?.id || this._plans[0]?.id || DEFAULT_TEMPLATE;
-      await this._loadHAPlan(target, { keepCamera: Boolean(listed), bindingsOnly: true, background: true });
+      if (listed) {
+        await this._loadHAPlan(listed.id, { keepCamera: true, bindingsOnly: true, background: true });
+      } else if (await this._loadHAPlan(DEFAULT_TEMPLATE, { background: true })) {
+        this._setMode('control');
+        this._screen(this._plans.length ? 'library' : 'home');
+        return;
+      }
     }
-    if (this._screenName || (!this._activePlanId && !controller.canUndo && !this._lightPlan)) {
+    if (this._screenName) {
       const guide = this._activePlanId && ['review','guide'].includes(this._screenName);
-      this._screen(guide ? 'guide' : this._plans.length ? 'library' : 'home');
+      const home = this._screenName === 'home' || !this._plans.length;
+      this._screen(guide ? 'guide' : home ? 'home' : 'library');
     }
     this._updateSyncNotice();
   }
@@ -539,6 +561,7 @@ class HouseControlPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._startupRequest = null;
     this._disposeFlow?.();
     this._disposeFlow = null;
     this._screenName = null;
@@ -597,9 +620,11 @@ class HouseControlPanel extends HTMLElement {
   }
 
   async _applyUrlIntent() {
+    if (this._screenName === 'startup') return;
     const { planId, mode } = this._readUrlIntent();
     if (!planId || !this._plans.some(p => p.id === planId)) return;
-    if (planId !== this._activePlanId && !await this._loadHAPlan(planId)) return;
+    const needDraft = this._publishedControl && (mode === 'edit' || mode === 'guide');
+    if ((planId !== this._activePlanId || needDraft) && !await this._loadHAPlan(planId)) return;
     this._screen(null);
     if (mode === 'guide' && this._isAdmin()) {
       await this._flow('guide', planId);
@@ -621,6 +646,7 @@ class HouseControlPanel extends HTMLElement {
 
   async _boot() {
     this._initialized = true;
+    if (!this._pendingDraft) this._viewMode = 'isometric';
     const intent = this._readUrlIntent();
     this._mode = intent.mode === 'edit' && this._isAdmin() ? 'edit' : 'control';
 
@@ -692,6 +718,9 @@ class HouseControlPanel extends HTMLElement {
       <div class="modal-backdrop" id="modalBackdrop" hidden></div>
     </div>`;
 
+    // The scene needs a model to initialize. Keep its placeholder inert until
+    // HA has confirmed the actual plan or an empty library.
+    if (!this._pendingDraft) this._screen('startup');
     this._controller = new CorrectionController(this._pendingDraft?.plan || southlightPlan(this._zh()), {
       onChange: ({ reason, plan, selected, keepCamera }) => {
         if (reason !== 'select') {
@@ -720,7 +749,7 @@ class HouseControlPanel extends HTMLElement {
       onLibrary: () => this._flow('library'),
       onGuide: () => this._flow('guide'),
       onTemplate: () => this._flow('template'),
-      onEdit: () => this._setMode('edit'),
+      onEdit: () => this._flow('edit'),
       onTheme: theme => this._setTheme(theme),
       onView: view => this._setView(view),
       onRoom: id => this._focusRoom(id),
@@ -789,25 +818,64 @@ class HouseControlPanel extends HTMLElement {
     this._chipObserver = new ResizeObserver(() => this._revealActiveRoom());
     this._chipObserver.observe(root.getElementById('roomChips'));
 
-    const controller = this._controller;
     if (this._pendingDraft) {
+      // Keep an unsaved editor available even if HA cannot load the list.
       this._renderRoomChips();
       this._renderSidebar();
-    }
-    const ready = await this._refreshPlanList(false);
-    if (!this.isConnected || this._controller !== controller) return;
-    if (ready) {
-      const target = this._pendingDraft ? this._activePlanId : intent.planId || getDefaultId(this);
-      if (target && this._plans.some(p => p.id === target)) {
-        const loaded = await this._loadHAPlan(target);
-        if (loaded && intent.mode === 'guide') this._screen('guide');
+      const controller = this._controller;
+      const id = this._activePlanId;
+      if (await this._refreshPlanList() && this.isConnected && controller === this._controller && id) {
+        await this._loadHAPlan(id);
       }
-      else if (!this._pendingDraft) {
-        this._setMode('control');
-        this._screen(this._plans.length ? 'library' : 'home');
+      if (this.isConnected && controller === this._controller) await this._subscribeEvents();
+      return;
+    }
+    await this._startStudio();
+  }
+
+  async _startStudio() {
+    const request = this._startupRequest = {};
+    const current = () => this.isConnected && this._online && this._startupRequest === request;
+    try {
+      if (!current()) return;
+      // Subscribe before the first read. A plan may be created while HA is
+      // still fetching the registry or model. Replay the read in that case.
+      await this._subscribeEvents();
+      while (current()) {
+        request.changed = false;
+        if (!await this._refreshPlanList({ confirmEmpty: true }) || !current()) return;
+        if (request.changed) continue;
+        await this._openInitialPlan(request);
+        if (!request.changed) break;
+      }
+    } finally {
+      if (this._startupRequest === request) {
+        this._startupRequest = null;
+        this._updateSyncNotice();
       }
     }
-    if (this.isConnected && this._controller === controller) await this._subscribeEvents();
+  }
+
+  async _openInitialPlan(request) {
+    const { planId, mode } = this._readUrlIntent();
+    const published = this._plans.filter(p => p.hasPublished);
+    const preferred = getDefaultId(this);
+    // A named link must never silently switch to a different household.
+    const target = planId ? this._plans.find(p => p.id === planId) :
+      this._plans.find(p => p.id === preferred) || (published.length === 1 ? published[0] : null);
+    if (!target) {
+      this._setMode('control');
+      this._screen(this._plans.length ? 'library' : 'home');
+      if (planId) this._toast(this._tr('未找到指定户型', 'Requested plan not found'));
+      return;
+    }
+    const edit = mode === 'edit' && this._isAdmin();
+    const guide = mode === 'guide' && this._isAdmin();
+    const publishedOnly = !edit && !guide && !!target.hasPublished;
+    if (!await this._loadHAPlan(target.id, { publishedOnly })) return;
+    if (request && (request !== this._startupRequest || request.changed)) return;
+    this._setMode(edit ? 'edit' : 'control');
+    this._screen(guide ? 'guide' : null);
   }
 
   _placeCanvas() {
@@ -902,8 +970,8 @@ class HouseControlPanel extends HTMLElement {
     r.getElementById('planSelect').onchange = async (ev) => {
       await this._loadHAPlan(ev.target.value);
     };
-    r.getElementById('draftIndicator').onclick = () => this._setMode('edit');
-    r.getElementById('enterEditBtn').onclick = () => this._setMode('edit');
+    r.getElementById('draftIndicator').onclick = () => this._flow('edit');
+    r.getElementById('enterEditBtn').onclick = () => this._flow('edit');
     r.getElementById('exitEditBtn').onclick = () => this._flow(this._activePlanId ? 'guide' : 'library');
     r.getElementById('donePublishBtn').onclick = () => this._confirmPublish({ exitAfterPublish: true });
     r.getElementById('newPlanBtn').onclick = () => this._flow('home');
@@ -1030,7 +1098,7 @@ class HouseControlPanel extends HTMLElement {
     this._board.update({
       planId: this._selectedPlan, title: plan.name || plan.id, status, lights,
       plans: Array.from(this.shadowRoot.getElementById('planSelect').options, opt => ({ id: opt.value, name: opt.text })),
-      hint: demo ? this._tr('演示', 'Demo') : this._hasDraft ? this._tr('草稿', 'Draft') : '',
+      hint: demo ? this._tr('演示', 'Demo') : this._planSource === 'draft' ? this._tr('草稿', 'Draft') : '',
       floors, floorId: floor?.id, rooms: floor?.rooms || [], roomId: this._focusedRoomId,
       theme: this._theme, view: this._viewMode, saved: !!this._activePlanId, canEdit: this._isAdmin() && !!this._activePlanId,
       safeCanvas: this.shadowRoot.getElementById('panelRoot').classList.contains('safe-canvas'),
@@ -1157,6 +1225,14 @@ class HouseControlPanel extends HTMLElement {
     root.scrollTop = 0;
     this.shadowRoot.getElementById('appShell').inert = !!mode;
     if (mode) this._board?.cancelAdjustment();
+    if (mode === 'startup') {
+      const status = document.createElement('div');
+      status.id = 'startupStatus';
+      status.setAttribute('role', 'status');
+      status.textContent = this._tr('正在读取户型…', 'Loading plans…');
+      root.append(status);
+      return;
+    }
     if (!mode) {
       this._viewportWatch?.settle();
       return;
@@ -1199,7 +1275,7 @@ class HouseControlPanel extends HTMLElement {
       }
       if (!await this._flushDraft() || !current()) return;
       if (['home','library','changed'].includes(action)) {
-        if (!await this._refreshPlanList(false) || !current()) return;
+        if (!await this._refreshPlanList() || !current()) return;
         if (action === 'changed' && extra.action === 'delete' && id === this._activePlanId) {
           if (!await this._loadHAPlan(DEFAULT_TEMPLATE) || !current()) return;
         }
@@ -1212,7 +1288,10 @@ class HouseControlPanel extends HTMLElement {
       }
       const target = action === 'demo' ? DEFAULT_TEMPLATE : id;
       if (!target) return;
-      if (this._selectedPlan !== target || ['library','home'].includes(this._screenName) || this._loadError) {
+      // Daily control uses the published snapshot. Editing and review must
+      // switch to the current draft, with its own revision and bindings.
+      const needDraft = this._publishedControl && ['guide','review','edit','lights'].includes(action);
+      if (needDraft || this._selectedPlan !== target || ['library','home'].includes(this._screenName) || this._loadError) {
         if (!await this._loadHAPlan(target) || !current()) return;
       }
       if (action === 'guide' || action === 'review') {
@@ -1317,7 +1396,7 @@ class HouseControlPanel extends HTMLElement {
         if (!this.isConnected) return;
         if (submitBtn.isConnected) this._closeModal();
         this._toast(this._tr(`已创建草稿 ${planId}`, `Created draft ${planId}`));
-        await this._refreshPlanList(false);
+        await this._refreshPlanList();
         await this._flow('guide', planId);
       } catch (err) {
         submitBtn.disabled = false;
@@ -1385,7 +1464,7 @@ class HouseControlPanel extends HTMLElement {
         type: 'house_control/plans/' + action, plan_id: planId,
         expected_revision: this._serverRevision, ...fields,
       });
-      await this._refreshPlanList(false);
+      await this._refreshPlanList();
       if (planId !== this._activePlanId) return false;
       const removed = action === 'discard_draft' && !this._hasPublished;
       const target = removed ? this._plans[0]?.id || DEFAULT_TEMPLATE : planId;
@@ -1432,6 +1511,11 @@ class HouseControlPanel extends HTMLElement {
         const pid = ev?.data?.plan_id;
         const action = ev?.data?.action;
         if (!current() || this._committing || this._creating || this._libraryWriting) return;
+        if (this._screenName === 'startup') {
+          if (this._startupRequest) this._startupRequest.changed = true;
+          else await this._startStudio();
+          return;
+        }
         const inLibrary = ['home', 'library'].includes(this._screenName);
         if (!inLibrary && pid === this._activePlanId && ['bindings_saved', 'deleted'].includes(action)) {
           this._invalidateBindings();
@@ -1439,7 +1523,7 @@ class HouseControlPanel extends HTMLElement {
         }
         const seq = this._loadSeq;
         const firstPlan = !this._plans.length && !this._activePlanId && !controller.canUndo;
-        if (!await this._refreshPlanList(false)) return;
+        if (!await this._refreshPlanList()) return;
         if (!current() || seq !== this._loadSeq || this._loadingSeq || this._pendingDraft || this._committing) return;
         if (this._screenName === 'home' || this._screenName === 'library') {
           const modal = this.shadowRoot.getElementById('modalBackdrop');
@@ -1447,7 +1531,8 @@ class HouseControlPanel extends HTMLElement {
             this._closeModal();
             this._toast(this._tr('户型已更新，请重新选择操作。', 'Plans changed. Select an action again.'));
           }
-          this._screen(this._plans.length ? 'library' : 'home');
+          if (firstPlan && this._screenName === 'home' && this._plans.length) await this._openInitialPlan();
+          else this._screen(this._plans.length ? 'library' : 'home');
           return;
         }
         if (pid && (this._activePlanId === pid || firstPlan)) {
@@ -1485,16 +1570,23 @@ class HouseControlPanel extends HTMLElement {
     }
   }
 
-  async _refreshPlanList(autoLoadFirst = false, preferredPlanId = null) {
+  async _refreshPlanList({ confirmEmpty = false } = {}) {
     const seq = ++this._listSeq;
     try {
-      const [plansRes, ctxRes] = await Promise.all([
-        this._hass.callWS({ type: 'house_control/plans/list' }),
+      const list = () => this._hass.callWS({ type: 'house_control/plans/list' });
+      const [snapshot, ctxRes] = await Promise.all([
+        list(),
         this._hass.callWS({ type: 'house_control/ha_context' }).catch(() => this._haContext),
       ]);
       if (seq !== this._listSeq) return;
+      // Recheck an empty first snapshot before offering to create a home.
+      const plansRes = confirmEmpty && Array.isArray(snapshot?.plans) && !snapshot.plans.length ? await list() : snapshot;
+      if (seq !== this._listSeq) return;
+      if (!Array.isArray(plansRes?.plans) || plansRes.plans.some(p => typeof p?.id !== 'string' || !p.id)) {
+        throw Error(this._tr('户型列表不完整，请重试', 'Incomplete plan list. Please retry.'));
+      }
       this._loadError = false;
-      this._plans = plansRes?.plans || [];
+      this._plans = plansRes.plans;
       this._haContext = ctxRes || { floors: [], areas: [], entities: [] };
     } catch (err) {
       if (seq !== this._listSeq) return;
@@ -1519,14 +1611,13 @@ class HouseControlPanel extends HTMLElement {
 
     sel.value = this._selectedPlan;
     this._refreshControls();
-    if (autoLoadFirst) {
-      const preferred = this._plans.find(p => p.id === preferredPlanId);
-      return this._loadHAPlan(preferred?.id || this._plans[0]?.id || DEFAULT_TEMPLATE);
-    }
     return true;
   }
 
-  async _loadHAPlan(planId, { keepCamera = false, bindingsOnly = false, discardLocal = false, background = false } = {}) {
+  async _loadHAPlan(planId, {
+    keepCamera = false, bindingsOnly = false, discardLocal = false, background = false,
+    publishedOnly = background && this._publishedControl && planId === this._activePlanId,
+  } = {}) {
     const seq = ++this._loadSeq;
     this._loadingSeq = seq;
     const sel = this.shadowRoot.getElementById('planSelect');
@@ -1540,11 +1631,13 @@ class HouseControlPanel extends HTMLElement {
         pending = this._bindingsPending;
         res = template
           ? { plan: samplePlan(planId.slice(9), this._zh()), source: 'template' }
-          : await this._hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target: 'auto' });
+          : await this._hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target: publishedOnly ? 'published' : 'auto' });
         if (seq !== this._loadSeq || this._controller.plan !== previous) return false;
         // A second rebind can arrive while the first read is still in flight.
       } while (planId === this._activePlanId && pending !== this._bindingsPending);
-      if (!res?.plan) throw new Error(this._tr('未找到户型', 'Plan not found'));
+      if (!res?.plan || (publishedOnly && (res.source !== 'published' || res.plan.id !== planId))) {
+        throw new Error(this._tr('未找到户型', 'Plan not found'));
+      }
       if (background && this._formDirty) {
         this._remoteChanged = true;
         this._updateSyncNotice();
@@ -1557,6 +1650,7 @@ class HouseControlPanel extends HTMLElement {
       this._loadError = false;
       this._failedTarget = null;
       this._bindingsPending = null;
+      this._publishedControl = publishedOnly;
       this._bindings = res.bindings || {};
       this._hasStaleBindings = res.hasStaleBindings === true;
       this._areaBindings = res.areaBindings || {};
@@ -2134,7 +2228,7 @@ class HouseControlPanel extends HTMLElement {
           });
         } else {
           await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: targetId, expected_revision: 0, ...fields });
-          await this._refreshPlanList(false);
+          await this._refreshPlanList();
           await this._loadHAPlan(targetId);
         }
       } catch (err) {

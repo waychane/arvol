@@ -48,6 +48,10 @@ async function installFixture() {
     callService: async () => fail('Unexpected device command'),
     async callWS(msg) {
       f.calls.push(msg.type);
+      if (msg.type === 'house_control/plans/list' && f.incompleteList) {
+        f.incompleteList = false;
+        return {};
+      }
       if(msg.type.startsWith('house_control/')){
         const {result,events}=await window.py(msg);
         if(msg.type==='house_control/plans/save_draft')f.draft=result.plan;
@@ -115,6 +119,28 @@ async function run() {
     await page.goto(origin + '/house-control');
     const first = selector => page.locator(selector).first();
     const step = action => first(`[data-step="${action}"]:visible`).click();
+    const mountFromSidebar = async () => {
+      assert.equal(await page.evaluate(() => localStorage.getItem('house_control.default.test')), null);
+      await page.evaluate(() => {
+        window.history.replaceState(null, '', '/house-control');
+        window.fixture.mount();
+      });
+    };
+    const checkAutoOpen = async id => {
+      await mountFromSidebar();
+      // Wait for the actual selection. The renderer can mount a placeholder
+      // canvas before the HA list and model have both arrived.
+      await page.waitForFunction(expected => {
+        const panel = document.querySelector('house-control-panel');
+        const root = panel.shadowRoot;
+        return panel._planSource === 'published' && panel._viewMode === 'isometric' &&
+          root.querySelector('.hc-plan')?.value === expected && root.getElementById('flowHost').hidden;
+      }, id);
+      await first('.mode-control #stage:visible').waitFor();
+      await first('.hc-more:visible').click();
+      await first('.hc-library-btn:visible').click();
+      await first(`.tile[data-plan="${id}"]`).waitFor();
+    };
     try {
       await page.exposeFunction('py', api.call);
       await page.evaluate(installFixture);
@@ -183,9 +209,20 @@ async function run() {
       assert.equal(new URL(page.url()).searchParams.get('mode'), 'guide');
       await page.evaluate(() => window.fixture.mount());
       await step('library');
-      await page.evaluate(() => window.history.replaceState(null, '', '/house-control'));
       const tile = first('#flowHost .tile');
       await tile.waitFor();
+      await page.evaluate(() => { window.fixture.incompleteList = true; });
+      await mountFromSidebar();
+      await first('#syncNotice button:visible').waitFor();
+      assert.equal(await first('#startupStatus').isVisible(), true);
+      assert.equal(await first('#flowHost [data-do=demo]').count(), 0);
+      assert.equal(await first('#appShell').isVisible(), false);
+      await first('#syncNotice button').click();
+      await first('.mode-control #stage:visible').waitFor();
+      assert.equal(await first('.hc-plan').inputValue(), planId);
+      console.log('Incomplete list shows a retry action without exposing setup or the demo.');
+      await checkAutoOpen(planId);
+      console.log('A single published plan opens directly in 3D, with a route back to My plans.');
       assert.equal(await tile.getAttribute('data-plan'), planId);
       for (const width of [360, 780, 390, 1280]) {
         await page.setViewportSize({ width, height: 820 });
@@ -242,6 +279,17 @@ async function run() {
       assert.equal(copy.draftRevision,1);
       assert.equal(copy.hasPublished,false);
       await step('library');
+      await first(`.tile[data-plan="${copy.id}"]`).waitFor();
+      await checkAutoOpen(planId);
+      assert.equal(await page.locator('#flowHost .tile').count(), 2);
+      await api.call({
+        type: 'house_control/plans/publish', plan_id: copy.id,
+        expected_revision: copy.draftRevision, confirm: true,
+      });
+      await mountFromSidebar();
+      await first(`.tile[data-plan="${copy.id}"]`).waitFor();
+      assert.equal(await page.locator('#flowHost .tile').count(), 2);
+      console.log('Draft-only copies do not block auto-open. Two published plans open My plans.');
       await action(copy.id,'delete');
       await first('.tile[data-plan="'+copy.id+'"]').waitFor({state:'hidden'});
       assert.equal((await list()).length,1);
@@ -258,6 +306,9 @@ async function run() {
       await first('[data-step=review]').waitFor();
       assert.equal((await list())[0].id, 'from_file');
       await step('library');
+      await first('.tile[data-plan="from_file"]').waitFor();
+      await mountFromSidebar();
+      await first('.tile[data-plan="from_file"]').waitFor();
       await first('[data-do=more]').click();
       await first('[data-do=default]').click();
       await first('.hcl-cap').waitFor();

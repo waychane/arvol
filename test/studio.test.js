@@ -17,6 +17,7 @@ runInNewContext(outputFiles[0].text, {
   HTMLElement: class { attachShadow() {} },
   customElements: { get() {}, define(name, value) { if (name === 'house-control-panel') Panel = value; } },
   setTimeout, clearTimeout, structuredClone, Option: class {}, TextEncoder, URL, console,
+  localStorage: { getItem: key => key === 'house_control.default.withDefault' ? 'preferred' : null },
 });
 
 function setup(t, handler) {
@@ -313,33 +314,138 @@ test('Studio ignores late failures and old locks after a binding replacement', a
   assert.equal(panel._lightStore.state.lights[first.id].on, false);
 });
 
-test('an empty HA Studio opens Southlight locally, with saved plans taking precedence when present', async t => {
+function studioStartup(t, plans, intent = {}) {
   const panel = setup(t, () => {});
   const calls = [];
-  panel._hass.callWS = async ({ type }) => {
-    calls.push(type);
-    return type.endsWith('/list') ? { plans: [] } : {};
+  panel._activePlanId = null;
+  panel._selectedPlan = 'template:southlight';
+  panel._screenName = 'startup';
+  panel._screen = name => { panel._screenName = name; };
+  panel._setMode = mode => { panel._mode = mode; };
+  panel._readUrlIntent = () => intent;
+  panel._hass.callWS = async msg => {
+    calls.push(msg);
+    if (msg.type.endsWith('/list')) return { plans };
+    if (!msg.type.endsWith('/get')) return {};
+    const target = plans.find(p => p.id === msg.plan_id);
+    const published = msg.target === 'published' || !target.hasDraft;
+    return {
+      ...response(target.id, published ? 3 : 4),
+      source: published ? 'published' : 'draft', hasPublished: target.hasPublished, hasDraft: target.hasDraft,
+    };
   };
-  panel._renderSidebar = panel._renderRoomChips = panel._updateTopbarState = panel._refreshControls = () => {};
-  await panel._refreshPlanList(true);
-  assert.equal(panel._selectedPlan, 'template:southlight');
-  assert.equal(panel._controller.plan.id, 'southlight');
+  return { panel, calls };
+}
+
+const released = { id: 'home', hasPublished: true, hasDraft: true };
+const draftOnly = { id: 'new', hasPublished: false, hasDraft: true };
+
+test('Studio only shows setup after confirming an empty list and keeps Southlight local', async t => {
+  const { panel, calls } = studioStartup(t, []);
+  await panel._startStudio();
+  assert.equal(panel._screenName, 'home');
   assert.equal(panel._activePlanId, null);
-  assert.deepEqual(calls, ['house_control/plans/list', 'house_control/ha_context']);
+  assert.deepEqual(calls.map(m => m.type), ['house_control/plans/list', 'house_control/ha_context', 'house_control/plans/list']);
+  await panel._flow('demo');
+  assert.equal(panel._controller.plan.id, 'southlight');
   panel._rebuildLightState();
   assert.equal(panel._lightPlan.links.size, 0);
   assert.equal(panel._lightStore.state.lights['lounge.glow'].brightness, 0.68);
+  assert.equal(calls.length, 3);
 
   panel._hass.callWS = async ({ type }) => {
-    if (type.endsWith('/list')) return { plans: [{ id: 'southlight', name: 'Real home' }] };
+    if (type.endsWith('/list')) return { plans: [{ id: 'southlight', hasPublished: true }] };
     if (type.endsWith('/get')) return { plan: panel._controller.plan, source: 'published', bindings: {} };
     return {};
   };
-  await panel._refreshPlanList(true);
+  await panel._startStudio();
   assert.equal(panel._activePlanId, 'southlight');
   panel._rebuildLightState();
   assert.equal(panel._lightPlan.demo, false);
   assert.equal(panel._lightStore.state.lights['lounge.glow'].on, false);
+});
+
+test('one published plan opens in 3D and stays published across reconnect until review', async t => {
+  const { panel, calls } = studioStartup(t, [draftOnly, released]);
+  await panel._startStudio();
+  assert.equal(panel._activePlanId, released.id);
+  assert.equal(panel._screenName, null);
+  assert.equal(panel._mode, 'control');
+  assert.equal(panel._viewMode, 'isometric');
+  assert.equal(panel._planSource, 'published');
+  assert.equal(panel._serverRevision, 3);
+  await panel._retrySync({ automatic: true });
+  assert.equal(panel._planSource, 'published');
+  await panel._flow('guide');
+  assert.equal(panel._screenName, 'guide');
+  assert.equal(panel._planSource, 'draft');
+  assert.equal(panel._serverRevision, 4);
+  assert.deepEqual(calls.filter(m => m.type.endsWith('/get')).map(m => m.target), ['published', 'published', 'auto']);
+});
+
+test('only drafts, ambiguous published plans and stale explicit links stay in the library', async t => {
+  for (const [plans, intent] of [
+    [[draftOnly]], [[released, {id:'other', hasPublished:true}]], [[released], {planId:'deleted'}],
+  ]) {
+    const { panel, calls } = studioStartup(t, plans, intent);
+    await panel._startStudio();
+    assert.equal(panel._screenName, 'library');
+    assert.equal(calls.some(m => m.type.endsWith('/get')), false);
+  }
+});
+
+test('a valid device preference wins, a missing one falls back, and named edit or guide links win over both', async t => {
+  const preferred = { ...draftOnly, id: 'preferred' };
+  for (const [plans, intent, id, source] of [
+    [[released, preferred], {}, 'preferred', 'draft'],
+    [[released], {}, 'home', 'published'],
+    [[released, preferred], {planId:'home', mode:'edit'}, 'home', 'draft'],
+    [[released, preferred], {planId:'home', mode:'guide'}, 'home', 'draft'],
+  ]) {
+    const { panel } = studioStartup(t, plans, intent);
+    panel._hass.user = {id:'withDefault', is_admin:true};
+    await panel._startStudio();
+    assert.equal(panel._activePlanId, id);
+    assert.equal(panel._planSource, source);
+    assert.equal(panel._mode, intent.mode === 'edit' ? 'edit' : 'control');
+    assert.equal(panel._screenName, intent.mode === 'guide' ? 'guide' : null);
+  }
+});
+
+test('invalid HA responses never offer setup or fall back to an unpublished model, and retry recovers', async t => {
+  for (const [op, invalid] of [['list', {}], ['list', {plans:[null]}], ['get', response('home')], ['get', null]]) {
+    const { panel } = studioStartup(t, [released]);
+    const read = panel._hass.callWS;
+    panel._hass.callWS = async msg => msg.type.endsWith('/' + op) ? invalid : read(msg);
+    await panel._startStudio();
+    assert.equal(panel._screenName, 'startup');
+    assert.equal(panel._loadError, true);
+    panel._hass.callWS = read;
+    await panel._retrySync();
+    assert.equal(panel._activePlanId, 'home');
+    assert.equal(panel._screenName, null);
+    assert.equal(panel._loadError, false);
+  }
+});
+
+test('a transient empty response and an update during startup both resolve the latest plan', async t => {
+  for (const changed of [false, true]) {
+    const { panel } = studioStartup(t, [released]);
+    const read = panel._hass.callWS;
+    let notify, first = true;
+    panel._hass.connection = { subscribeEvents: async cb => { notify = cb; return () => {}; } };
+    panel._hass.callWS = async msg => {
+      if (msg.type.endsWith('/list') && first) {
+        first = false;
+        if (changed) await notify({data:{plan_id:'home', action:'published'}});
+        return {plans:changed ? [draftOnly] : []};
+      }
+      return read(msg);
+    };
+    await panel._startStudio();
+    assert.equal(panel._activePlanId, released.id);
+    assert.equal(panel._screenName, null);
+  }
 });
 
 function linkedStudio(t, handler) {

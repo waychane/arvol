@@ -1,21 +1,21 @@
 # Test & Verification Report
 
-## 1. v0.7.0 release checks
+## 1. v0.7.1 release checks
 
 Run `npm ci`, then `npm run build`, `npm run build:core` and `npm run test:all`. The release check used Node 26 and Python 3.12.
 
 | Check | Result | Coverage |
 | --- | --- | --- |
-| Node test runner | 109 passed | Models, lighting, rendering, Studio, local MCP, dashboard changes, review state and card lifecycle |
+| Node test runner | 114 passed | Models, lighting, rendering, Studio, local MCP, dashboard changes, review state and card lifecycle |
 | Python integration tests | 17 passed | HA API fixtures, revision conflicts, permissions, storage, independent copies and deletion |
 | Browser flow | Passed | Built HA modules with the Python integration handlers, isolated storage, test registry and simulated Lovelace |
 | Desktop and mobile rendering | 12 captures | Three benchmark plans, three appearances and the classic card in Chromium with WebGL 2 |
 
-For the browser flow, make Playwright and its Chromium browser available, then run `node scripts/verify-flow.cjs` from the repo root. Set `PYTHON` to select a Python executable and `HC_SCREENSHOT_DIR` to save example screenshots. The test follows both Studio entry points, returns from the card to setup, checks that demo lights send no commands, and exercises draft creation, review, publication, card changes, library management, file import and a device-local default. See [first launch](screenshots/setup-welcome.png), [plans](screenshots/setup-library.png), [setup](screenshots/setup-guide.png) and [card preview](screenshots/setup-dashboard.png).
+For the browser flow, make Playwright and its Chromium browser available, then run `node scripts/verify-flow.cjs` from the repo root. Set `PYTHON` to select a Python executable and `HC_SCREENSHOT_DIR` to save example screenshots. The test checks direct 3D startup with one published plan, draft-only and multi-plan libraries, recovery from an incomplete response and access to My plans from 3D. It returns from the card to setup, checks that demo lights send no commands, and exercises draft creation, review, publication, card changes, library management, file import and a device-local default. See [first launch](screenshots/setup-welcome.png), [plans](screenshots/setup-library.png), [setup](screenshots/setup-guide.png) and [card preview](screenshots/setup-dashboard.png).
 
 For the independent render checks, use `npm run screenshots` with `CHROME_PATH` and optionally `HC_SCREENSHOT_DIR`. The three benchmark plans are loaded directly from JSON. Southlight is the only built-in example.
 
-A separate read-only check used the existing HA installation and the new frontend to load a published plan, review it in 3D and from above, list dashboards and preview the actual card. The release checks kept writes and device commands isolated. The test harness does not replace on-device checks of the Companion app, physical lighting or concurrent dashboard saves.
+A separate read-only check used the existing HA installation and the new frontend to open the only published plan directly in 3D with no device default, review it in 3D and from above, list dashboards and preview the actual card. The release checks kept writes and device commands isolated. The test harness does not replace on-device checks of the Companion app, physical lighting or concurrent dashboard saves.
 
 ---
 

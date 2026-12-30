@@ -42,7 +42,11 @@ Use the button above for Home Assistant 2026.11 or later. On earlier versions wi
 
 ### Step 2 — Create a draft or try the controls
 
-Open **House Control** in the sidebar. If you already have plans, choose **My plans → New plan**. **Try demo** opens [Southlight](examples/plans/southlight.json), a fictional 72 m² home with seven simulated lights. Trying it saves no plan and sends no device commands.
+Open **House Control** in the sidebar. Studio opens your saved default for this browser and HA account. Without a default, a single published plan opens directly in 3D, even if you have other drafts. Daily controls use the published version. **Edit** and **Setup progress** open the latest draft when available.
+
+With multiple published plans or only drafts and no default, Studio shows **My plans**. From 3D, choose **… → My plans → New plan** to return to setup. A link to a specific plan takes priority over the default.
+
+If you have no plans, Studio opens setup. **Try demo** opens [Southlight](examples/plans/southlight.json), a fictional 72 m² home with seven simulated lights. Trying it saves no plan and sends no device commands.
 
 Choose how to create your own plan.
 
@@ -76,7 +80,7 @@ You can also use **Edit dashboard → Add card → House Control** in HA and sel
 
 ## Online Upgrade & Uninstall
 
-In v0.7.0, existing cards configured with `theme: architectural` use Natural for everyday controls. Their stored YAML does not need to change.
+Since v0.7.0, existing cards configured with `theme: architectural` use Natural for everyday controls. Their stored YAML does not need to change.
 
 ### Update and rollback
 **Before upgrading a dashboard with a draft-only plan**, enable **Show unpublished draft** in the card editor (`show_draft: true`) or publish the plan in Studio. Cards with a `plan_id` load only the published version by default. Preview uses the draft when one exists. A failed request never switches to a draft or the demo. If the card reports **No valid bindings**, check the light anchors for that version in Studio.
