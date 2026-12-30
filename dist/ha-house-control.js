@@ -1,8 +1,6 @@
 /*!
 Arvol for Home Assistant · https://github.com/waychane/arvol
 
-Based on House Control · https://github.com/0xProbabillity/house-control
-
 MIT License
 
 Copyright (c) 2026 0xProbability

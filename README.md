@@ -70,8 +70,6 @@ plan_id: my_home
 - [Example plans](examples/plans/) · [Modeling reference](AI-MODELING.md) · [Plan schema](src/model/schema/floorplan.schema.json)
 - [Local development](docs/GUIDE.md#local-development) · [Architecture](docs/ARCHITECTURE.md) · [Test report](docs/TEST_REPORT.md)
 
-## Credits
+---
 
-An independent Home Assistant adaptation of [House Control by 0xProbability](https://github.com/0xProbabillity/house-control), maintained by [waychane](https://github.com/waychane). Built with [Three.js](https://github.com/mrdoob/three.js).
-
-© 2026 0xProbability and waychane · [MIT License](LICENSE) · [Attribution](NOTICE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[MIT License](LICENSE) · [Attribution](NOTICE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

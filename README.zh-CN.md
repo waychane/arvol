@@ -70,8 +70,6 @@ plan_id: my_home
 - [示例户型](examples/plans/) · [建模规范](AI-MODELING.md) · [户型数据格式](src/model/schema/floorplan.schema.json)
 - [本地开发](docs/GUIDE.zh-CN.md#本地开发) · [项目架构](docs/ARCHITECTURE.md) · [测试报告](docs/TEST_REPORT.md)
 
-## 许可与署名
+---
 
-本项目基于 [0xProbability 的 House Control](https://github.com/0xProbabillity/house-control) 独立移植到 Home Assistant，由 [waychane](https://github.com/waychane) 维护。3D 渲染使用 [Three.js](https://github.com/mrdoob/three.js)。
-
-© 2026 0xProbability、waychane · [MIT 许可](LICENSE) · [项目署名](NOTICE.md) · [第三方许可与声明](THIRD_PARTY_NOTICES.md)
+[MIT 许可](LICENSE) · [项目署名](NOTICE.md) · [第三方许可与声明](THIRD_PARTY_NOTICES.md)

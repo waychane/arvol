@@ -5,7 +5,6 @@ import { basename, join } from 'node:path';
 const read = path => readFileSync(path, 'utf8').trim();
 const attribution = [
   'Arvol for Home Assistant · https://github.com/waychane/arvol',
-  'Based on House Control · https://github.com/0xProbabillity/house-control',
   read('LICENSE'),
 ];
 const notices = [

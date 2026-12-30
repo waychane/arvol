@@ -1,8 +1,6 @@
 /*!
 Arvol for Home Assistant · https://github.com/waychane/arvol
 
-Based on House Control · https://github.com/0xProbabillity/house-control
-
 MIT License
 
 Copyright (c) 2026 0xProbability
@@ -92,7 +90,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 */
-import{Aa as X,Ba as ft,Ca as mt,Da as gt,Ea as bt,Fa as we,Ga as _t,Ha as Oe,Ia as vt,Ja as xt,Ka as re,La as yt,Ma as wt,Oa as At,Pa as St,Qa as Ae,Ra as W,Sa as Ct,ua as De,va as ht,wa as Fe,xa as pt,za as ut}from"./shared-6RZPXJMB.js";function kt(e,t){return`house-control:review:${e._hass.user?.id}:${t}`}function $t(e,t){let i=kt(e,e._activePlanId),n={revision:e._serverRevision,skip:t};(e._progress||=new Map).set(i,n);try{localStorage.setItem(i,JSON.stringify(n))}catch{}}function Ne(e,{id:t,hasDraft:i,draftRevision:n,lightCount:r,boundLightCount:a}){let o=kt(e,t),l=e._progress?.get(o);try{l||=JSON.parse(localStorage.getItem(o))}catch{}let s=r||0,d=Math.min(s,Math.max(0,a||0)),p=!!n&&l?.revision===n&&!(t===e._activePlanId&&e._pendingDraft),c=!i||p,h=!s||!d&&(!i||p&&l.skip===!0);return{step:c?!d&&!h?3:i?4:5:2,reviewed:c,skipped:h,count:s,linked:d}}function It(e){let t=e._controller.plan.floors.flatMap(i=>(i.deviceAnchors||[]).filter(n=>n.kind==="light"));return Ne(e,{id:e._activePlanId,hasDraft:e._hasDraft,draftRevision:e._serverRevision,lightCount:t.length,boundLightCount:t.filter(i=>Object.hasOwn(e._bindings,i.id)).length})}var Et=`/* The library has its own scrollport, above the scene but below HA dialogs. */
+import{Aa as X,Ba as ft,Ca as mt,Da as gt,Ea as bt,Fa as we,Ga as _t,Ha as Oe,Ia as vt,Ja as xt,Ka as re,La as yt,Ma as wt,Oa as At,Pa as St,Qa as Ae,Ra as W,Sa as Ct,ua as De,va as ht,wa as Fe,xa as pt,za as ut}from"./shared-HJNVL7CV.js";function kt(e,t){return`house-control:review:${e._hass.user?.id}:${t}`}function $t(e,t){let i=kt(e,e._activePlanId),n={revision:e._serverRevision,skip:t};(e._progress||=new Map).set(i,n);try{localStorage.setItem(i,JSON.stringify(n))}catch{}}function Ne(e,{id:t,hasDraft:i,draftRevision:n,lightCount:r,boundLightCount:a}){let o=kt(e,t),l=e._progress?.get(o);try{l||=JSON.parse(localStorage.getItem(o))}catch{}let s=r||0,d=Math.min(s,Math.max(0,a||0)),p=!!n&&l?.revision===n&&!(t===e._activePlanId&&e._pendingDraft),c=!i||p,h=!s||!d&&(!i||p&&l.skip===!0);return{step:c?!d&&!h?3:i?4:5:2,reviewed:c,skipped:h,count:s,linked:d}}function It(e){let t=e._controller.plan.floors.flatMap(i=>(i.deviceAnchors||[]).filter(n=>n.kind==="light"));return Ne(e,{id:e._activePlanId,hasDraft:e._hasDraft,draftRevision:e._serverRevision,lightCount:t.length,boundLightCount:t.filter(i=>Object.hasOwn(e._bindings,i.id)).length})}var Et=`/* The library has its own scrollport, above the scene but below HA dialogs. */
 .hc-library {
   --lib-paper: #fcfcfa;
   --lib-ink: #222524;

@@ -53,6 +53,18 @@ test('HA bundles share a content-addressed module, standalone builds remain self
   }
 });
 
+test('all distributed JavaScript keeps the upstream copyright and full MIT terms', () => {
+  const license = read('LICENSE').trim();
+  const upstream = read('vendor/house-control/LICENSE').trim();
+  // The project adds its own copyright alongside the upstream one.
+  for (const paragraph of upstream.split('\n\n')) assert.ok(license.includes(paragraph), paragraph);
+  for (const dir of ['dist/', frontend]) {
+    for (const file of readdirSync(new URL('../' + dir, import.meta.url)).filter(f => f.endsWith('.js'))) {
+      assert.ok(read(dir + file).includes(license), dir + file);
+    }
+  }
+});
+
 test('bundles containing the Three.js triangulator carry the complete Earcut notice', () => {
   const isc = read('docs/EARCUT-LICENSE.txt').trim();
   assert.ok(isc.includes('Copyright (c) 2024, Mapbox'));
