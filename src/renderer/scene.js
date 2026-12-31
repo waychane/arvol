@@ -83,6 +83,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   let matLib = null;
   let lightRig = null;
   const contentRoot = new THREE.Group();
+  const contentBounds = new THREE.Sphere();
   scene.add(contentRoot);
 
   let floorEntries = new Map();
@@ -213,6 +214,9 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       activeFloorId = plan.floors[0]?.id;
     }
 
+    // Bound the full-height model once, before any camera-dependent cutaways.
+    new THREE.Box3().setFromObject(contentRoot).getBoundingSphere(contentBounds);
+
     // Selection indicator ring
     selectionHelper = new THREE.Group();
     selectionHelper.visible = false;
@@ -333,9 +337,13 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     rig.target.lerp(g.target, k);
 
     computeBasis(rig.az, rig.el);
-    // Narrow canvases and a longer lens can put the floor beyond 200 m.
-    const far = Math.max(200, Math.ceil(rig.dist / 100) * 200);
-    if (camera.far !== far) {
+    // A long lens on a narrow card can put the floor hundreds of metres away.
+    // Keep millimetre detail resolvable there, and allow close-up room views.
+    const depth = rig.dist + tmpV.copy(contentBounds.center).sub(rig.target).dot(fwd);
+    const near = clamp((depth - contentBounds.radius) * .5, .2, 8);
+    const far = Math.max(200, Math.ceil(rig.dist / 100) * 200, depth + contentBounds.radius + 1);
+    if (camera.near !== near || camera.far !== far) {
+      camera.near = near;
       camera.far = far;
       camera.updateProjectionMatrix();
     }

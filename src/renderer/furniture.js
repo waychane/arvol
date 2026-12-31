@@ -111,13 +111,16 @@ function buildSofa({ width: w, depth: d, height: h }, item, mats) {
   const armW = Math.min(0.22, w * 0.14);
   const backD = Math.min(0.26, d * 0.3);
   const seatH = Math.min(0.42, h * 0.52);
+  // The arms define the sides and the backrest defines the rear. Recess
+  // adjoining fabric panels so their UVs never compete on a shared face.
+  const inset = 0.006;
 
   const g = grp(
     at(box(w - 0.16, 0.09, d - 0.16, base, 0.03), 0, 0, 0),
-    at(box(w, seatH - 0.12, d, fab, 0.08), 0, 0.08, 0),
-    at(box(w, h - 0.16, backD, fab, 0.09), 0, 0.16, -d / 2 + backD / 2),
-    at(box(armW, h * 0.68, d, fab, 0.08), -w / 2 + armW / 2, 0.14, 0),
-    at(box(armW, h * 0.68, d, fab, 0.08), w / 2 - armW / 2, 0.14, 0),
+    at(box(w - 2 * inset, seatH - 0.12, d - 2 * inset, fab, 0.08), 0, 0.08, 0),
+    at(box(w - 4 * inset, h - 0.16, backD, fab, 0.09), 0, 0.16, -d / 2 + backD / 2),
+    at(box(armW, h * 0.68, d - 2 * inset, fab, 0.08), -w / 2 + armW / 2, 0.14, inset),
+    at(box(armW, h * 0.68, d - 2 * inset, fab, 0.08), w / 2 - armW / 2, 0.14, inset),
   );
 
   const innerW = Math.max(0.4, w - armW * 2);
@@ -135,9 +138,10 @@ function buildSofa({ width: w, depth: d, height: h }, item, mats) {
   if (item.subtype === 'l_shaped' || item.subtype === 'sectional') {
     const chaiseW = Math.min(0.95, w * 0.36);
     const chaiseD = Math.min(0.85, d * 0.85);
+    const chaiseX = w / 2 - chaiseW / 2 - 2 * inset;
     g.add(
-      at(box(chaiseW, 0.09, chaiseD, base, 0.03), w / 2 - chaiseW / 2, 0, d / 2 + chaiseD / 2 - 0.08),
-      at(box(chaiseW, seatH - 0.06, chaiseD, fab, 0.08), w / 2 - chaiseW / 2, 0.08, d / 2 + chaiseD / 2 - 0.08),
+      at(box(chaiseW, 0.08, chaiseD, base, 0.03), chaiseX, 0, d / 2 + chaiseD / 2 - 0.08),
+      at(box(chaiseW, seatH - 0.06 - inset, chaiseD, fab, 0.08), chaiseX, 0.08, d / 2 + chaiseD / 2 - 0.08),
     );
   }
   return g;
@@ -153,7 +157,8 @@ function buildBed({ width: w, depth: d, height: h }, item, mats, isSingle = fals
 
   const g = grp(
     at(box(w - 0.08, 0.12, d - 0.14, base, 0.02), 0, 0, 0),
-    at(box(w + 0.08, 0.18, d + 0.04, frame, 0.04), 0, 0.10, 0),
+    // Keep the foot overhang and terminate the frame inside the headboard.
+    at(box(w + 0.08, 0.18, d + 0.02, frame, 0.04), 0, 0.10, 0.01),
     at(box(w + 0.10, h, 0.12, headboard, 0.05), 0, 0, -d / 2 + 0.04),
     at(box(w, 0.22, d - 0.10, sheet, 0.08), 0, 0.24, 0.04),
     at(box(w + 0.04, 0.18, d * 0.64, duvet, 0.09), 0, 0.34, d * 0.16),
@@ -280,14 +285,17 @@ const BUILDERS = {
 
   bookshelf: ({ width: w, depth: d, height: h }, item, mats) => {
     const wood = mats.finish(item.color || PALETTE.oak, 'wood');
+    const sideW = 0.032;
+    const backD = 0.025;
+    const innerW = w - 2 * sideW;
     const g = grp(
-      at(box(w, h, 0.025, wood, 0.004), 0, 0, -d / 2 + 0.015),
-      at(box(0.032, h, d, wood, 0.006), -w / 2 + 0.016, 0, 0),
-      at(box(0.032, h, d, wood, 0.006), w / 2 - 0.016, 0, 0),
+      at(box(innerW, h, backD, wood, 0.004), 0, 0, -(d - backD) / 2),
+      at(box(sideW, h, d, wood, 0.006), -(w - sideW) / 2, 0, 0),
+      at(box(sideW, h, d, wood, 0.006), (w - sideW) / 2, 0, 0),
     );
     const shelves = Math.max(3, Math.round(h / 0.38));
     for (let i = 0; i <= shelves; i++) {
-      g.add(at(box(w, 0.03, d, wood, 0.005), 0, (h - 0.03) * (i / shelves), 0));
+      g.add(at(box(innerW, 0.03, d - backD, wood, 0.005), 0, (h - 0.03) * (i / shelves), backD / 2));
     }
     return g;
   },
@@ -479,12 +487,17 @@ const BUILDERS = {
     const glass = mats.glass();
     const frame = mats.frame();
     const brass = mats.standard(PALETTE.brass, { roughness: 0.35, metalness: 0.55 });
+    const railY = h - 0.01;
+    const paneH = railY - 0.055;
+    // Butt the side pane and rail against their front counterparts.
+    const paneEnd = 0.01 + 0.016 / 2;
+    const railEnd = 0.01 + 0.024 / 2;
     return grp(
       at(box(w, 0.055, d, tray, 0.012), 0, 0, 0),
-      at(box(0.016, h - 0.06, d, glass, 0), -w / 2 + 0.01, 0.055, 0),
-      at(box(w, h - 0.06, 0.016, glass, 0), 0, 0.055, d / 2 - 0.01),
-      at(box(0.024, 0.024, d, frame, 0), -w / 2 + 0.01, h - 0.01, 0),
-      at(box(w, 0.024, 0.024, frame, 0), 0, h - 0.01, d / 2 - 0.01),
+      at(box(0.016, paneH, d - paneEnd, glass, 0), -w / 2 + 0.01, 0.055, -paneEnd / 2),
+      at(box(w, paneH, 0.016, glass, 0), 0, 0.055, d / 2 - 0.01),
+      at(box(0.024, 0.024, d - railEnd, frame, 0), -w / 2 + 0.01, railY, -railEnd / 2),
+      at(box(w, 0.024, 0.024, frame, 0), 0, railY, d / 2 - 0.01),
       at(cyl(0.014, 0.014, h * 0.62, brass, 12), 0, h * 0.35, -d / 2 + 0.08),
       at(cyl(0.12, 0.12, 0.025, brass, 20), 0, h * 0.96, -d / 2 + 0.28),
     );

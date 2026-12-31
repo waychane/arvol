@@ -11,6 +11,7 @@
  */
 
 import * as THREE from 'three';
+import { wallGeometry, wallJoints, wallThickness } from './wall-joints.js';
 
 
 const CURB_HEIGHT = 0.14;
@@ -75,17 +76,18 @@ function buildPolygonSlab(room, slabThickness, material) {
  *   local Y = height above floor (0 .. wall.height)
  *   local Z = across thickness (-t/2 .. +t/2)
  */
-function wallBox(a, b, y0, y1, thickness, material, zOffset = 0, castShadow = true) {
+function wallBox(a, b, y0, y1, thickness, material, zOffset = 0, castShadow = true, start, end) {
   const len = b - a;
   const h = y1 - y0;
   if (len <= 0.004 || h <= 0.004 || thickness <= 0.002) return null;
-  const geo = new THREE.BoxGeometry(len, h, thickness);
+  const geo = wallGeometry(len, h, thickness, start, end);
   // Box faces ±X, +Y, -Y, ±Z. Only the top has a distinct cap.
   if (Array.isArray(material) && material.length === 6 && material.every((m, i) => i === 2 || m === material[0])) {
+    const top = geo.groups[2];
     geo.clearGroups();
-    geo.addGroup(0, 12, 0);
-    geo.addGroup(12, 6, 2);
-    geo.addGroup(18, 18, 0);
+    geo.addGroup(0, top.start, 0);
+    geo.addGroup(top.start, top.count, 2);
+    geo.addGroup(top.start + top.count, geo.index.count - top.start - top.count, 0);
   }
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.set((a + b) / 2, (y0 + y1) / 2, zOffset);
@@ -120,7 +122,7 @@ function buildOpeningDetail(opening, a, b, wallHeight, wallThickness, mats, pare
     // Frame jambs & head
     const left = wallBox(a, a + fw, y0, y1, ft, frameMat);
     const right = wallBox(b - fw, b, y0, y1, ft, frameMat);
-    const head = wallBox(a, b, y1 - fw, y1, ft, frameMat);
+    const head = wallBox(a + fw, b - fw, y1 - fw, y1, ft, frameMat);
     if (left) parent.add(left);
     if (right) parent.add(right);
     if (head) parent.add(head);
@@ -140,8 +142,8 @@ function buildOpeningDetail(opening, a, b, wallHeight, wallThickness, mats, pare
         for (const bar of [
           wallBox(pa, pa + st, y0, y0 + innerH, 0.04, frameMat, zOff),
           wallBox(pb - st, pb, y0, y0 + innerH, 0.04, frameMat, zOff),
-          wallBox(pa, pb, y0, y0 + st, 0.04, frameMat, zOff),
-          wallBox(pa, pb, y0 + innerH - st, y0 + innerH, 0.04, frameMat, zOff),
+          wallBox(pa + st, pb - st, y0, y0 + st, 0.04, frameMat, zOff),
+          wallBox(pa + st, pb - st, y0 + innerH - st, y0 + innerH, 0.04, frameMat, zOff),
         ]) {
           if (bar) parent.add(bar);
         }
@@ -188,11 +190,11 @@ function buildOpeningDetail(opening, a, b, wallHeight, wallThickness, mats, pare
       const bayDepth = opening.bayDepth ?? 0.55;
       const zDir = outwardSign;
       const zCenter = zDir * (wallThickness / 2 + bayDepth / 2);
-      // Bay bench / sill seat
-      const bench = wallBox(a - 0.02, b + 0.02, 0, Math.max(0.42, y0), bayDepth + wallThickness, mats.wall('warm_white'), zDir * (bayDepth / 2));
+      // The host wall already supplies the sill and lintel. Only project outwards.
+      const bench = wallBox(a, b, 0, Math.max(0.42, y0), bayDepth, mats.wall('warm_white'), zCenter);
       if (bench) parent.add(bench);
       // Bay roof / lintel
-      const cap = wallBox(a - 0.02, b + 0.02, y1, Math.min(wallHeight, y1 + 0.18), bayDepth + wallThickness, mats.wall('warm_white'), zDir * (bayDepth / 2));
+      const cap = wallBox(a, b, y1, Math.min(wallHeight, y1 + 0.18), bayDepth, mats.wall('warm_white'), zCenter);
       if (cap) parent.add(cap);
       // Front & side glass panels
       const frontGlass = wallBox(a + fw, b - fw, Math.max(0.42, y0), y1, 0.022, glassMat, zDir * (wallThickness / 2 + bayDepth - 0.03), false);
@@ -215,14 +217,14 @@ function buildOpeningDetail(opening, a, b, wallHeight, wallThickness, mats, pare
     const bars = [
       [a, a + fw, y0, y1],
       [b - fw, b, y0, y1],
-      [a, b, y0, y0 + fw],
-      [a, b, y1 - fw, y1],
+      [a + fw, b - fw, y0, y0 + fw],
+      [a + fw, b - fw, y1 - fw, y1],
     ];
     if (width >= 1.2) {
       const divisions = width >= 2.5 ? 3 : 2;
       for (let i = 1; i < divisions; i++) {
         const mx = a + (width / divisions) * i;
-        bars.push([mx - fw / 2, mx + fw / 2, y0, y1]);
+        bars.push([mx - fw / 2, mx + fw / 2, y0 + fw, y1 - fw]);
       }
     }
     for (const [fa, fb, fy0, fy1] of bars) {
@@ -366,15 +368,18 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
   }
 
   // 3. Build every deduplicated wall segment at its true orientation (supports orthogonal & angled walls)
-  for (const wall of floor.walls || []) {
-    if (wall.kind === 'open' || wall.length < 0.02) continue;
-
+  const walls = (floor.walls || []).filter(w => w.kind !== 'open' && w.length >= .02);
+  const glazing = new Set(walls.filter(w => w.kind === 'partition'
+    && (w.material === 'glass' || mats.customMap.get(w.material)?.category === 'glass')
+    && !openingsByWall.has(w.id) && w.length > .1 && Math.min(w.height ?? floor.height, interiorCutHeight ?? Infinity) > .1));
+  const joints = wallJoints(walls.filter(w => !glazing.has(w)));
+  for (const wall of walls) {
     const dx = wall.end[0] - wall.start[0];
     const dz = wall.end[1] - wall.start[1];
-    const len = wall.length;
+    const len = Math.hypot(dx, dz);
     const angle = Math.atan2(-dz, dx); // Three.js rotation.y rotates local +X toward (cos a, 0, -sin a)
     const wallMats = mats.wall(wall.material);
-    const t = wall.thickness || (wall.kind === 'exterior' ? 0.2 : 0.12);
+    const t = wallThickness(wall);
     const isExterior = wall.kind === 'exterior' || wall.kind === 'railing';
     const H = wall.kind === 'railing'
       ? Math.min(wall.height ?? 1.05, 1.2)
@@ -400,37 +405,43 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
       outwardSign = dot >= 0 ? 1 : -1;
     }
 
+    // Miter only at true endpoints. Door jambs and other internal cuts stay square.
+    const joint = joints.get(wall);
+    function solid(a, b, bottom, top) {
+      return wallBox(a, b, bottom, top, t, wallMats, 0, true,
+        a === 0 ? joint?.start : null, b === len ? joint?.end : null);
+    }
+
     // Keep real doorway gaps when the wall is lowered.
     const cutHeight = isExterior ? CURB_HEIGHT : Math.min(.48, H);
     function addCurb(start, end, height = cutHeight) {
-      const mesh = wallBox(start, end, 0, Math.min(height, cutHeight), t, wallMats);
+      const mesh = solid(start, end, 0, Math.min(height, cutHeight));
       if (mesh) curb.add(mesh);
     }
 
     // Frameless glazing with a slim perimeter, leaving door hosts on the normal path.
-    if (wall.kind === 'partition' && (wall.material === 'glass' || mats.customMap.get(wall.material)?.category === 'glass')
-        && !openingsByWall.has(wall.id) && len > .1 && H > .1) {
+    if (glazing.has(wall)) {
       const frame = mats.frame();
       const edge = .024;
       tall.add(wallBox(edge, len - edge, edge, H - edge, .012, mats.glass(), 0, false),
         wallBox(0, edge, 0, H, .035, frame), wallBox(len - edge, len, 0, H, .035, frame),
         wallBox(edge, len - edge, 0, edge, .035, frame), wallBox(edge, len - edge, H - edge, H, .035, frame));
     } else if (wall.kind === 'railing') {
-      const base = wallBox(-t / 2, len + t / 2, 0, 0.16, t, wallMats);
-      const glassPanel = wallBox(0, len, 0.16, H - 0.05, 0.02, mats.glass(), 0, false);
-      const handrail = wallBox(-t / 2, len + t / 2, H - 0.05, H, 0.06, mats.standard(mats.theme.railingColor, { roughness: 0.55, metalness: 0.25 }));
+      const base = solid(0, len, 0, 0.16);
+      // Interpolate along the same seams for the thinner glazing and handrail.
+      function rail(bottom, top, width, material, castShadow) {
+        const profile = offsets => offsets.map(x => offsets[1] + (x - offsets[1]) * width / t);
+        return wallBox(0, len, bottom, top, width, material, 0, castShadow, profile(joint.start), profile(joint.end));
+      }
+      const glassPanel = rail(0.16, H - 0.05, 0.02, mats.glass(), false);
+      const handrail = rail(H - 0.05, H, 0.06, mats.standard(mats.theme.railingColor, { roughness: 0.55, metalness: 0.25 }), true);
       if (base) tall.add(base);
       if (glassPanel) tall.add(glassPanel);
       if (handrail) tall.add(handrail);
-      const curbMesh = wallBox(-t / 2, len + t / 2, 0, CURB_HEIGHT, t, wallMats);
-      if (curbMesh) curb.add(curbMesh);
+      addCurb(0, len);
     } else {
       const wallOpenings = openingsByWall.get(wall.id) || [];
-      // Extend ends slightly by half wall thickness so corners miter cleanly without gaps
-      const extStart = -t / 2;
-      const extEnd = len + t / 2;
-
-      let cursor = extStart;
+      let cursor = 0;
       for (const op of wallOpenings) {
         const a = Math.max(cursor, Math.max(0, op.offset ?? 0));
         const b = Math.min(len, a + (op.width ?? 0.9));
@@ -438,7 +449,7 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
 
         // Solid wall section before opening
         if (a > cursor + 0.004) {
-          const seg = wallBox(cursor, a, 0, H, t, wallMats);
+          const seg = solid(cursor, a, 0, H);
           if (seg) tall.add(seg);
           addCurb(cursor, a);
         }
@@ -447,14 +458,14 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
         const sill = op.sillHeight ?? 0;
         const head = Math.min(H, sill + (op.height ?? 2.1));
         if (sill > 0.02) {
-          const sillMesh = wallBox(a, b, 0, Math.min(sill, H), t, wallMats);
+          const sillMesh = solid(a, b, 0, Math.min(sill, H));
           if (sillMesh) tall.add(sillMesh);
           addCurb(a, b, sill);
         }
 
         // Lintel wall above opening
         if (head < H - 0.02) {
-          const lintel = wallBox(a, b, head, H, t, wallMats);
+          const lintel = solid(a, b, head, H);
           if (lintel) tall.add(lintel);
         }
 
@@ -464,10 +475,10 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
       }
 
       // Trailing solid wall section after last opening
-      if (extEnd > cursor + 0.004) {
-        const seg = wallBox(cursor, extEnd, 0, H, t, wallMats);
+      if (len > cursor + 0.004) {
+        const seg = solid(cursor, len, 0, H);
         if (seg) tall.add(seg);
-        addCurb(cursor, extEnd);
+        addCurb(cursor, len);
       }
     }
 

@@ -36,6 +36,7 @@ function setup(t, options = {}) {
       camera.updateMatrixWorld();
       gpu.frames++;
       gpu.camera = camera.position.toArray();
+      gpu.lens = camera;
       gpu.background = scene.background;
       gpu.bed = null;
       scene.traverse(o => { if (o.userData.id === 'bed' && o.userData.dimensions) gpu.bed = o; });
@@ -65,6 +66,33 @@ function setup(t, options = {}) {
   };
   return { canvas, document, gpu, moves, pointer, scene, startDrag, toggles };
 }
+
+test('narrow control views retain depth precision and room focus keeps foreground geometry', t => {
+  const { canvas, gpu, scene } = setup(t, { editable: false, viewMode: 'isometric', onProject() {} });
+  const home = plan('two-rooms');
+  home.floors[0].rooms.push({ id: 'rear', polygon: [[2, -2], [4, -2], [4, 0], [2, 0]] });
+  scene.setPlan(home);
+  canvas.clientWidth = 150;
+  canvas.clientHeight = 640;
+  scene.resize();
+  scene.setCamera({ azimuth: 0, elevation: 12, zoom: 2 });
+  const distantNear = gpu.lens.near;
+  const depth = (y, z) => (new THREE.Vector3(3, y, z).project(gpu.lens).z + 1) / 2;
+  const checkClipping = () => {
+    const front = depth(2.8, 6), back = depth(0, -2);
+    assert.ok(0 < front && front < back && back < 1, 'both rooms fit between the clipping planes');
+  };
+  checkClipping();
+  assert.ok(depth(1, 3) - depth(1, 3.004) > 1 / (2 ** 24 - 1), '4 mm spans a 24-bit depth step');
+
+  canvas.clientWidth = 640;
+  scene.resize();
+  scene.focusRoom('rear');
+  scene.zoomBy(4);
+  scene.resize();
+  assert.ok(gpu.lens.near > 0 && gpu.lens.near < distantNear);
+  checkClipping();
+});
 
 test('control overlays follow zoom, rotation, active floor and context restoration', t => {
   let points, azimuth;

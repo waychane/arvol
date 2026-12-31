@@ -1,5 +1,11 @@
 # Test & Verification Report
 
+## v0.7.5 rendering checks
+
+Both builds passed. Node 26 ran 141 tests and Python 3.14 ran 34. The geometry checks cover wall corners in both directions, lowered walls, straight runs, T and cross junctions, angled walls, partitions, balcony railings and bay windows. They also check for overlapping furniture surfaces and verify depth precision on a narrow canvas and clipping during room focus.
+
+The offline Chromium flow passed with the built Studio and dashboard card. The WebGL 2 checks produced 12 captures without console errors. A separate local comparison sampled a high-contrast wall seam at 25 camera angles, spaced 0.025° apart. All 25 views showed extra edges on v0.7.4. None showed them after the fix. The check covers that seam in Chromium. It does not cover every GPU or native WebView.
+
 ## v0.7.4 binding checks
 
 Both builds passed. Node 26 ran 128 tests and Python 3.14 ran 34. The matching tests cover ambiguous names, room conflicts, numbered spotlights, auxiliary lights, stale entities and saved links. The independent WebGL 2 run produced 12 captures without console errors.
