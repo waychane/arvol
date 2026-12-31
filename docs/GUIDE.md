@@ -53,8 +53,19 @@ The AI service you choose receives anything you send it. Its tools can read floo
 ![Studio shows the current draft and five setup steps](screenshots/readme/guide-en.png)
 
 - **Start review** opens a top view and a 3D view. Check doors, windows, walls and proportions. **White model** is available during review and editing. Confirming a review or skipping lights applies to the current revision in this browser. Review again after editing.
-- **Link lights → Suggest Matches** proposes Home Assistant areas and entities. Verify each match before **Save links**. The bindings are separate from the model and can affect live controls immediately. If you only need the 3D view, choose **Skip for now** when offered.
+- **Link lights** connects positions in the model to Home Assistant devices. Choose **Skip for now** if you only need the 3D view.
 - **Publish** updates cards that follow the published version. Adding a card to a dashboard is a separate step. A newer draft stays available in **Edit** and **Setup**.
+
+### Identify and link lights
+
+Open **Link lights** from Setup or **Bindings** in the editor.
+
+1. **Check rooms and areas.** Choose the Home Assistant area for each room. **Suggest** fills empty fields and respects manual selections and fields you cleared. Ambiguous lights stay blank. A light without an area needs a unique full name match.
+2. **Identify similar lights at home.** Select **Identify**, choose a light and check its entity ID. Select **Identify → Confirm once**. The light may flash briefly. Choose the position that responded, then **Use light** or **Use & next**. Moving to another light sends no command. If the device has no usable Identify button, select the position manually. Arvol never cycles power to identify a light.
+3. **Review** additions, replacements and removals. If two positions share a device, check that they should control the same circuit. Check switches, special-purpose lights and devices in another area before accepting them. **Back** keeps your selections.
+4. **Save links** updates Studio and published cards immediately without changing the current light states. You don’t need to publish the plan again. To remove a link, select **Not linked**, review and save.
+
+If another editor saves changes first, Studio keeps your selections and asks you to sync. Note any choices you want to keep before reloading. Reloading discards local edits.
 
 ## Dashboard cards
 

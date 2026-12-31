@@ -17,6 +17,8 @@ import { renderLibrary, getDefaultId } from './library.js';
 import { renderProgress } from './progress.js';
 import { showDashboard } from './dashboard.js';
 import { watchViewport } from './viewport.js';
+import { renderBindings } from './bindings.js';
+import bindingCss from './bindings.css';
 import studioCss from './studio.css';
 import { FLOOR_MATERIALS, THEMES, WALL_MATERIALS } from '../model/constants.js';
 import { exportPlanJSON } from '../importers/json.js';
@@ -190,9 +192,6 @@ const PANEL_EXTRA_CSS = `
   gap: 8px;
   pointer-events: none;
 }
-.bind-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
-.bind-row b { font-size: 12.5px; color: var(--text); }
-.bind-row small { font-size: 11px; color: var(--muted); }
 .rev-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; }
 .draft-banner { background: rgba(168, 111, 60, 0.12); border: 1px solid rgba(168, 111, 60, 0.34); color: var(--text); border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; word-break: break-word; }
 .menu-btn { display: none; }
@@ -405,7 +404,6 @@ class HouseControlPanel extends HTMLElement {
     this._bindings = {};
     this._bindingsPending = null;
     this._areaBindings = {};
-    this._suggestions = null;
     this._haContext = { floors: [], areas: [], entities: [] };
     this._revisions = [];
     this._mode = 'control'; // 'control' | 'edit'
@@ -450,6 +448,7 @@ class HouseControlPanel extends HTMLElement {
       this._boot();
     } else if (this._initialized) {
       if (replaced || wasOnline !== this._online) {
+        this._dismissBindingDialog();
         // A connection can be replaced without an intermediate offline state.
         // Retire its reads and callbacks before accepting the new snapshots.
         this._loadSeq++;
@@ -482,7 +481,7 @@ class HouseControlPanel extends HTMLElement {
     const pending = Boolean(this._pendingDraft);
     const offline = !this._online;
     const failed = pending && this._saveError;
-    const remote = this._remoteChanged && this._formDirty;
+    const remote = this._remoteChanged && (this._formDirty || this._tab === 'bindings');
     bar.hidden = !offline && !failed && !this._loadError && !this._subscriptionError && !remote && !this._bindingsPending;
     const live = this.shadowRoot.getElementById('livePill');
     if (live) live.hidden = this._mode !== 'edit' || !this._unsubEvent || !bar.hidden || pending;
@@ -490,7 +489,7 @@ class HouseControlPanel extends HTMLElement {
     bar.querySelector('span').textContent = offline
       ? (pending ? this._tr('连接已断开，修改尚未保存', 'Offline with unsaved changes') : this._tr('已断线', 'Offline'))
       : failed ? this._tr('修改尚未保存', 'Unsaved changes')
-      : remote ? this._tr('户型已在别处更新，这里的修改还没应用', 'Plan updated elsewhere. Local edits are still pending.')
+      : remote ? this._tr('户型或绑定已在别处更新，请重新载入。', 'Plan or links changed elsewhere. Reload to continue.')
       : this._bindingsPending && !this._loadError ? this._tr('灯位待同步', 'Light bindings pending')
       : this._tr('同步失败', 'Sync failed');
     const retry = bar.querySelector('button');
@@ -510,7 +509,11 @@ class HouseControlPanel extends HTMLElement {
         message: this._tr('重新载入后，尚未应用的修改会丢失。', 'Reloading discards unapplied form changes.'),
         confirmLabel: this._tr('放弃输入并载入', 'Discard input and reload'),
         danger: true,
-        onConfirm: () => this._loadHAPlan(this._activePlanId),
+        onConfirm: async () => {
+          const id = this._activePlanId;
+          if (this._tab === 'bindings' && !await this._refreshPlanList()) return;
+          if (id === this._activePlanId && controller === this._controller) await this._loadHAPlan(id);
+        },
       });
       return;
     }
@@ -627,6 +630,10 @@ class HouseControlPanel extends HTMLElement {
     const { planId, mode } = this._readUrlIntent();
     if (!planId || !this._plans.some(p => p.id === planId)) return;
     const needDraft = this._publishedControl && (mode === 'edit' || mode === 'guide');
+    if (this._committing) return;
+    if (this._tab === 'bindings' && this._formDirty && (planId !== this._activePlanId || mode === 'control' || mode === 'guide')) {
+      return this._leaveBindings(() => this._applyUrlIntent());
+    }
     if ((planId !== this._activePlanId || needDraft) && !await this._loadHAPlan(planId)) return;
     this._screen(null);
     if (mode === 'guide' && this._isAdmin()) {
@@ -654,7 +661,7 @@ class HouseControlPanel extends HTMLElement {
     this._mode = intent.mode === 'edit' && this._isAdmin() ? 'edit' : 'control';
 
     const root = this.shadowRoot;
-    root.innerHTML = `<style>${studioCss}\n${PANEL_EXTRA_CSS}</style>
+    root.innerHTML = `<style>${studioCss}\n${PANEL_EXTRA_CSS}\n${bindingCss}</style>
     <div class="panel-root" id="panelRoot" data-theme="natural">
       <div class="rail-probe" aria-hidden="true"></div>
       <div class="app mode-${this._mode}" id="appShell">
@@ -734,7 +741,7 @@ class HouseControlPanel extends HTMLElement {
         if (reason === 'mutate' || reason === 'undo' || reason === 'redo') {
           this._scheduleAutoSaveDraft();
         }
-        this._renderSidebar();
+        if (reason === 'load' || this._tab !== 'bindings' || !this._formDirty) this._renderSidebar();
         this._renderRoomChips();
         this._updateTopbarState();
       },
@@ -797,7 +804,7 @@ class HouseControlPanel extends HTMLElement {
         onProject: (points, degrees) => this._board?.project(points, degrees),
         onLightToggle: id => this._pickLight(id),
         onMoveFurniture: ({ id, position }) => {
-          if (this._mode !== 'edit') return;
+          if (this._mode !== 'edit' || this._tab !== 'edit') return;
           this._controller.moveFurniture(id, position);
         },
       });
@@ -904,7 +911,7 @@ class HouseControlPanel extends HTMLElement {
       shell.classList.toggle('mode-edit', mode === 'edit');
     }
     this._placeCanvas();
-    this._scene?.setEditable(mode === 'edit');
+    this._scene?.setEditable(mode === 'edit' && this._tab === 'edit');
     if (mode === 'control') {
       void this._flushDraft();
       this._controller?.select(null);
@@ -970,13 +977,15 @@ class HouseControlPanel extends HTMLElement {
     r.getElementById('haMenuBtn').onclick = () => {
       this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true }));
     };
-    r.getElementById('planSelect').onchange = async (ev) => {
-      await this._loadHAPlan(ev.target.value);
+    r.getElementById('planSelect').onchange = ev => {
+      const target = ev.target.value;
+      ev.target.value = this._selectedPlan;
+      this._leaveBindings(() => this._loadHAPlan(target));
     };
     r.getElementById('draftIndicator').onclick = () => this._flow('edit');
     r.getElementById('enterEditBtn').onclick = () => this._flow('edit');
     r.getElementById('exitEditBtn').onclick = () => this._flow(this._activePlanId ? 'guide' : 'library');
-    r.getElementById('donePublishBtn').onclick = () => this._confirmPublish({ exitAfterPublish: true });
+    r.getElementById('donePublishBtn').onclick = () => this._leaveBindings(() => this._confirmPublish({ exitAfterPublish: true }));
     r.getElementById('newPlanBtn').onclick = () => this._flow('home');
     r.getElementById('viewIsoBtn').onclick = () => this._setView('isometric');
     r.getElementById('viewTopBtn').onclick = () => this._setView('top');
@@ -997,9 +1006,14 @@ class HouseControlPanel extends HTMLElement {
     r.getElementById('copyPromptBtn').onclick = () => this._openAiPromptModal();
     r.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.onclick = () => {
-        this._tab = btn.dataset.tab;
-        r.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === this._tab));
-        this._renderSidebar();
+        if (this._tab === btn.dataset.tab && this._formDirty) return;
+        this._leaveBindings(() => {
+          this._tab = btn.dataset.tab;
+          this._scene?.setEditable(this._mode === 'edit' && this._tab === 'edit');
+          r.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === this._tab));
+          this._renderSidebar();
+          btn.closest('.sidebar').scrollTop = 0;
+        });
       };
     });
   }
@@ -1108,9 +1122,26 @@ class HouseControlPanel extends HTMLElement {
     });
   }
 
+  _leaveBindings(next) {
+    if (this._tab !== 'bindings' || !this._formDirty) return next();
+    this._openConfirmModal({
+      title: this._tr('放弃尚未保存的绑定？', 'Discard unsaved links?'),
+      message: this._tr('当前选择还没有保存。取消后可继续修改。', 'Cancel to continue editing your selections.'),
+      confirmLabel: this._tr('放弃修改', 'Discard changes'), danger: true,
+      onConfirm: () => { this._renderSidebar(); return next(); },
+    });
+  }
+
+  _dismissBindingDialog() {
+    if (this.shadowRoot.getElementById('modalBackdrop')?.querySelector?.('.link-dialog')) this._closeModal();
+  }
+
   _closeModal() {
     const backdrop = this.shadowRoot.getElementById('modalBackdrop');
     if (!backdrop) return;
+    if (backdrop.querySelector?.('.link-dialog')) {
+      this.shadowRoot.getElementById('appShell').inert = !!this._screenName || !!this._committing;
+    }
     backdrop.hidden = true;
     backdrop.replaceChildren();
     if (this._modalEscHandler) {
@@ -1122,7 +1153,12 @@ class HouseControlPanel extends HTMLElement {
   _openModal(innerHtml) {
     const backdrop = this.shadowRoot.getElementById('modalBackdrop');
     if (!backdrop) return null;
+    this._dismissBindingDialog();
     backdrop.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true">${innerHtml}</div>`;
+    if (backdrop.querySelector('.link-dialog')) {
+      backdrop.querySelector('.modal-card').setAttribute('aria-label', backdrop.querySelector('h2').textContent);
+      this.shadowRoot.getElementById('appShell').inert = true;
+    }
     backdrop.hidden = false;
     backdrop.onclick = (ev) => {
       if (ev.target === backdrop) this._closeModal();
@@ -1661,7 +1697,6 @@ class HouseControlPanel extends HTMLElement {
       this._bindings = res.bindings || {};
       this._hasStaleBindings = res.hasStaleBindings === true;
       this._areaBindings = res.areaBindings || {};
-      this._suggestions = null;
       if (bindingsOnly && planId === this._selectedPlan && this._serverRevision === res.plan.metadata?.revision &&
           this._planSource === res.source) {
         this._rebuildLightState();
@@ -1851,6 +1886,7 @@ class HouseControlPanel extends HTMLElement {
   _renderSidebar() {
     const body = this.shadowRoot.getElementById('tabBody');
     if (!body || !this._controller) return;
+    this._dismissBindingDialog();
     this._formDirty = false;
     this._remoteChanged = false;
     this._updateSyncNotice();
@@ -2026,95 +2062,7 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderBindingsTab(body) {
-    const introHtml = `<div class="tab-intro">${this._tr('为房间选择对应的 Home Assistant 区域，再为每个灯位选择灯具或开关。', 'Link rooms and light anchors in your plan to real Home Assistant areas and light entities.')}</div>`;
-    if (!this._activePlanId) {
-      body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('设备绑定', 'HA Bindings')}</h3><p style="color:var(--muted);font-size:12.5px">${this._tr('请先选择已保存的户型，或新建一个户型。', 'Select or create a saved HA plan first.')}</p></section>`;
-      return;
-    }
-
-    const lights = (this._haContext.entities || []).filter((e) => e.domain === 'light' || e.domain === 'switch');
-    const areas = this._haContext.areas || [];
-    const rooms = (this._controller.plan.floors || []).flatMap((f) => f.rooms || []);
-    const anchors = (this._controller.plan.floors || []).flatMap((f) => (f.deviceAnchors || []).filter((a) => a.kind === 'light'));
-
-    const roomRows = rooms.map((r) => {
-      const current = this._areaBindings[r.id] || this._suggestions?.roomMatches?.find((m) => m.roomId === r.id)?.suggestedHaAreaId || '';
-      return `<div class="bind-row">
-        <b>${esc(r.name)} <small>(${esc(r.id)})</small></b>
-        <select class="ctrl" data-area-room="${esc(r.id)}">
-          <option value="">— ${this._tr('未绑定区域', 'Unassigned')} —</option>
-          ${areas.map((a) => `<option value="${esc(a.area_id)}" ${a.area_id === current ? 'selected' : ''}>${esc(a.name)} (${esc(a.area_id)})</option>`).join('')}
-        </select>
-      </div>`;
-    }).join('');
-
-    const anchorRows = anchors.map((a) => {
-      const current = this._bindings[a.id] || this._suggestions?.entitySuggestions?.find((s) => s.anchorId === a.id)?.entityId || '';
-      return `<div class="bind-row">
-        <b>${esc(a.name || a.id)} <small>(${esc(a.id)})</small></b>
-        <select class="ctrl" data-entity-anchor="${esc(a.id)}">
-          <option value="">— ${this._tr('未绑定灯具', 'Unbound')} —</option>
-          ${lights.map((e) => `<option value="${esc(e.entity_id)}" ${e.entity_id === current ? 'selected' : ''}>${esc(e.name)} (${esc(e.entity_id)})</option>`).join('')}
-        </select>
-      </div>`;
-    }).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('这个户型还没有灯位。可以请 AI 助手根据灯具的位置补上。', 'No light anchors yet.')}</div>`;
-
-    body.innerHTML = `
-      ${introHtml}
-      <section class="card">
-        <h3>${this._tr('设备绑定', 'Device links')}</h3>
-        <div style="font-size:12px;color:var(--muted)">${this._tr('绑定会单独保存，立即在工作台和已发布的卡片中生效。请先核对每个灯位对应的设备。', 'Saving links takes effect immediately for real lights in Studio and published cards.')}</div>
-        <div class="row">
-          <button class="btn" id="suggestBtn">${this._tr('自动匹配', 'Suggest Matches')}</button>
-          <button class="btn primary" id="saveBindBtn">${this._tr('保存绑定', 'Save links')}</button>
-        </div>
-      </section>
-      <section class="card"><h3>${this._tr('灯位与设备', 'Light Entity Bindings')}</h3>${anchorRows}</section>
-      <section class="card"><h3>${this._tr('房间与区域', 'Room ↔ HA Area')}</h3>${roomRows}</section>
-    `;
-
-    body.querySelector('#suggestBtn').onclick = async () => {
-      try {
-        const planId = this._activePlanId;
-        if (!await this._flushDraft() || planId !== this._activePlanId) return;
-        const suggestions = await this._hass.callWS({ type: 'house_control/bindings/suggest', plan_id: planId });
-        if (this._activePlanId !== planId || this._tab !== 'bindings') return;
-        this._suggestions = suggestions;
-        this._toast(this._tr('请核对匹配结果，再点「保存绑定」', 'Review the matches, then select Save links.'));
-        this._renderBindingsTab(body);
-      } catch (err) {
-        this._toast(err.message || 'Suggest failed');
-      }
-    };
-
-    body.querySelector('#saveBindBtn').onclick = async () => {
-      const area_bindings = {};
-      const entity_bindings = {};
-      body.querySelectorAll('[data-area-room]').forEach((el) => {
-        if (el.value) area_bindings[el.dataset.areaRoom] = el.value;
-      });
-      body.querySelectorAll('[data-entity-anchor]').forEach((el) => {
-        if (el.value) entity_bindings[el.dataset.entityAnchor] = el.value;
-      });
-      try {
-        const planId = this._activePlanId;
-        if (!await this._flushDraft() || planId !== this._activePlanId) return;
-        const saved = await this._hass.callWS({ type: 'house_control/bindings/save', plan_id: planId, area_bindings, entity_bindings });
-        if (this._activePlanId !== planId) return;
-        this._suggestions = null;
-        this._areaBindings = area_bindings;
-        this._bindings = entity_bindings;
-        this._hasStaleBindings = saved?.hasStaleBindings === true;
-        this._formDirty = false;
-        this._remoteChanged = false;
-        this._bindingsPending = null;
-        this._rebuildLightState();
-        this._toast(this._tr('已保存绑定', 'Links saved'));
-        await this._flow('guide', planId);
-      } catch (err) {
-        this._toast(err.message || 'Save bindings failed');
-      }
-    };
+    renderBindings(this, body);
   }
 
   _renderRevisionsTab(body) {

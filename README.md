@@ -53,7 +53,7 @@ To leave the demo, choose **… → My plans**. If you already have plans, choos
 [![Check the layout in the overhead white model](docs/screenshots/readme/white-en.png)](docs/screenshots/readme/white-en.png)
 
 1. **Review the model.** In [Setup](docs/screenshots/readme/guide-en.png), choose **Start review**. Check doors and windows from above, then rotate the model to check proportions. Choose **Finish review**.
-2. **Link lights if you want live controls.** Choose **Link lights → Suggest Matches**, check each light, then **Save links**. Bindings can take effect immediately. Choose **Skip for now** to display just the model.
+2. **Link lights if you want live controls.** Choose **Link lights → Suggest**. If several lights share a name, [identify them one at a time](docs/GUIDE.md#identify-and-link-lights). Select **Review → Save links** when ready, or **Skip for now** to display just the model.
 3. Select **Publish** and confirm. Existing cards using the published plan update automatically.
 4. **Add to dashboard.** Pick a dashboard and view, check the [card preview](docs/screenshots/readme/dashboard-en.png), then choose **Add card → Open dashboard**.
 

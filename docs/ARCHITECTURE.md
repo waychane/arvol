@@ -189,6 +189,14 @@ Every mutation in `HouseControlStore` fires `house_control_plan_updated` (`{ pla
 - `house_control/bindings/suggest`
 - `house_control/bindings/save` *(admin)*
 
+### Reviewing light bindings
+
+Studio passes any selected `area_bindings` to the suggestion handler. A weak area match has `autoMatch: false`. Both matchers reserve saved links and distinguish `name_area` from a globally unique `name_only` match. Only an explicit review can save links.
+
+The client submits `expected_revision`, `expected_area_bindings` and `expected_entity_bindings` with its replacement maps. The store checks the visible snapshot under its write lock. A competing save returns `REVISION_CONFLICT` even when the plan revision did not change. New links must resolve to available entities. Unchanged offline links and anchors unique to another revision survive edits.
+
+Identify is a separate, user-confirmed Studio action. The registry supplies `identify_entity_id` only when a device has a single visible light and a single visible Identify button. Studio rechecks that association and the live states before calling `button.press`. Neither a plan file nor a suggestion supplies the button target. There is no power-toggle fallback.
+
 ---
 
 ## 5. Privacy & Security Guarantees

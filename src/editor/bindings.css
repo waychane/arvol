@@ -1,0 +1,43 @@
+.link-tools, .link-list, .link-dialog { min-width: 0; overflow-wrap: anywhere; }
+.link-tools small, .link-list small, .link-dialog small, #deviceNumber {
+  color: var(--muted); font-size: 12px; line-height: 1.45; font-weight: 400;
+}
+.link-tools .link-actions, .link-dialog .link-actions {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
+}
+.link-actions .btn, .link-dialog .btn, .link-dialog + .modal-foot .btn {
+  min-height: 38px; padding-inline: 5px; white-space: normal; line-height: 1.25;
+}
+.link-dialog + .modal-foot .btn, .link-dialog .link-alert .btn { padding-inline: 14px; }
+.link-actions .btn:not(.primary) { border: 1px solid var(--border); background: var(--panel); }
+.link-list { gap: 0; }
+.link-row, .link-dialog label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; font-size: 13px; }
+.link-row { padding: 10px 0; }
+.link-row b, .link-dialog b, .link-dialog label { font-weight: 550; }
+.link-row:last-child { padding-bottom: 0; }
+.link-row small:empty { display: none; }
+.link-row + .link-row, .link-diff + .link-diff { border-top: 1px solid var(--border); }
+.link-dialog select.ctrl, .link-row select.ctrl {
+  min-height: 36px; width: 100%; max-width: 100%; text-overflow: ellipsis; background: var(--panel);
+}
+.link-row .link-warning { color: var(--danger); }
+.modal-backdrop:has(.link-dialog) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.modal-card:has(.link-dialog) { max-height: min(100%, 680px); width: min(100%, 470px); }
+.link-dialog > * { flex: none; }
+.link-dialog h3 { margin: 0; color: var(--muted); font-size: 12px; }
+.link-dialog { font-size: 13px; overscroll-behavior: contain; }
+.link-alert {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.link-alert label { grid-template-columns: auto minmax(0, 1fr); gap: 7px; cursor: pointer; align-items: center; }
+.link-alert input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.link-diff { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); padding: 10px 0; gap: 2px 12px; }
+.link-diff small { grid-column: 1 / -1; }
+.link-diff del { color: var(--muted); display: block; }
+.link-dialog + .link-footer { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.link-dialog + .link-footer .btn { height: 100%; padding-inline: 8px; }
+@container panel (max-width: 440px) {
+  .link-dialog select.ctrl, .link-row select.ctrl { font-size: 16px; min-height: 40px; }
+  .link-dialog .btn, .link-dialog + .modal-foot .btn, .link-actions .btn { min-height: 42px; }
+}

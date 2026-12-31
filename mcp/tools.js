@@ -894,7 +894,7 @@ export function createHouseControlMcpServer({ store, haClient, version = package
         areas: await haClient.listAreas(),
         entities: await haClient.listEntities(),
       };
-      const suggestions = suggestEntityBindings(found.plan, ctx);
+      const suggestions = suggestEntityBindings(found.plan, ctx, store.getBindings(planId));
       return jsonResult({ ok: true, planId, ...suggestions });
     } catch (err) {
       return errorResult('SUGGEST_BINDINGS_FAILED', err.message);

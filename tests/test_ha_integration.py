@@ -213,7 +213,9 @@ class MockHass:
         self.bus = types.SimpleNamespace(async_fire=self._fire_event)
         self.http = types.SimpleNamespace(async_register_static_paths=self._register_static_paths)
         self.services = types.SimpleNamespace(async_register=lambda *a, **kw: None)
-        self.states = types.SimpleNamespace(get=lambda eid: types.SimpleNamespace(name="主卧吸顶灯") if eid == "light.master_main" else None)
+        self.states = types.SimpleNamespace(
+            get=lambda eid: types.SimpleNamespace(name="主卧吸顶灯", state="off") if eid == "light.master_main" else None
+        )
         self.auth = types.SimpleNamespace(async_get_user=self._get_user)
         self._users = {
             "admin_1": types.SimpleNamespace(id="admin_1", is_admin=True),

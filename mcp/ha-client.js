@@ -70,13 +70,29 @@ export class HomeAssistantClient {
       });
       if (!res.ok) throw new Error(`Home Assistant API error: HTTP ${res.status}`);
       const states = await res.json();
-      entities = states.map((s) => ({
-        entity_id: s.entity_id,
-        domain: s.entity_id.split('.')[0],
-        name: s.attributes?.friendly_name || s.entity_id,
-        state: s.state,
-        area_id: null,
-      }));
+      // /api/states omits inherited areas. A missing lookup must never become
+      // evidence that a light is unassigned and eligible for a name-only match.
+      let lightAreas = null;
+      if ((!domain || domain === 'light') && states.some(s => s.entity_id.startsWith('light.'))) {
+        lightAreas = await this._haTemplate(
+          `{ {% for e in states.light if not is_hidden_entity(e.entity_id) %}{{ e.entity_id|to_json }}:{{ area_id(e.entity_id)|to_json }}{% if not loop.last %},{% endif %}{% endfor %} }`
+        ).catch(() => null);
+      }
+      entities = states.map((s) => {
+        const entity = {
+          entity_id: s.entity_id,
+          domain: s.entity_id.split('.')[0],
+          name: s.attributes?.friendly_name || s.entity_id,
+          state: s.state,
+          area_id: null,
+        };
+        if (entity.domain === 'light') {
+          const area = lightAreas?.[s.entity_id];
+          if (typeof area === 'string' && area) entity.area_id = area;
+          if ((!entity.area_id && area !== null) || Array.isArray(s.attributes?.entity_id)) entity.auto_match = false;
+        }
+        return entity;
+      });
     }
     return entities.filter((e) => {
       const d = e.domain || String(e.entity_id || '').split('.')[0];

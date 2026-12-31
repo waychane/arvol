@@ -23,6 +23,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
+from .matching import read_ha_context
 from .validation import plan_area, sanitize_plan, validate_plan
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
@@ -419,17 +420,56 @@ class HouseControlStore:
         bindings["hasStaleBindings"] = had_lights and not bindings["entityBindings"]
         return bindings
 
-    async def async_save_bindings(self, plan_id: str, area_bindings: dict[str, str], entity_bindings: dict[str, str]) -> dict[str, Any]:
+    def _check_binding_targets(
+        self, current: dict[str, Any], area_bindings: dict[str, str], entity_bindings: dict[str, str]
+    ) -> None:
+        """Recheck new assignments, leaving existing offline or removed devices alone."""
+        areas = {v for k, v in area_bindings.items() if current["areaBindings"].get(k) != v}
+        entities = {v for k, v in entity_bindings.items() if current["entityBindings"].get(k) != v}
+        if not areas and not entities:
+            return
+        context = read_ha_context(self._hass)
+        if areas - {a["area_id"] for a in context["areas"]}:
+            raise ValueError("A selected area no longer exists. Refresh the list and try again.")
+        available = {
+            e["entity_id"] for e in context["entities"]
+            if e["domain"] in ("light", "switch") and e["available"]
+        }
+        if entities - available:
+            raise ValueError("A selected light or switch is no longer available. Refresh the list and try again.")
+
+    async def async_save_bindings(
+        self,
+        plan_id: str,
+        area_bindings: dict[str, str],
+        entity_bindings: dict[str, str],
+        *,
+        expected_revision: int | None = None,
+        expected_area_bindings: dict[str, str] | None = None,
+        expected_entity_bindings: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         async with self._lock:
-            data = self._begin(plan_id)
+            data = self._begin(plan_id, expected_revision)
             plan = data["drafts"].get(plan_id) or data["published"].get(plan_id)
             if not plan:
                 raise ValueError(f"Plan '{plan_id}' not found.")
+            # Binding-only saves do not advance the plan revision. Compare exactly
+            # what the client reviewed, excluding anchors unique to other revisions.
+            current = self.bindings_for_plan(plan_id, plan)
+            if (
+                (expected_area_bindings is not None and current["areaBindings"] != expected_area_bindings)
+                or (expected_entity_bindings is not None and current["entityBindings"] != expected_entity_bindings)
+            ):
+                raise RevisionConflict("Bindings changed. Reload the plan and review the changes before saving.")
             rooms, lights = _binding_ids(plan)
             if not rooms.issuperset(area_bindings) or not lights.issuperset(entity_bindings):
                 raise ValueError("Unknown room or light anchor. Save the draft before binding devices.")
+            if not all(isinstance(v, str) and v for v in area_bindings.values()):
+                raise ValueError("Area IDs must be non-empty strings.")
             if not all(isinstance(v, str) and re.fullmatch(r"(?:light|switch)\.[a-z0-9_]+", v) for v in entity_bindings.values()):
                 raise ValueError("Only light and switch entity IDs can be bound to light anchors.")
+            if any(x is not None for x in (expected_revision, expected_area_bindings, expected_entity_bindings)):
+                self._check_binding_targets(current, area_bindings, entity_bindings)
             record = self.get_bindings(plan_id)
             for key, keys, values in (("areaBindings", rooms, area_bindings), ("entityBindings", lights, entity_bindings)):
                 # Keep mappings for anchors missing from this draft (e.g. still live on a dashboard).

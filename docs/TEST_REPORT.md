@@ -1,5 +1,11 @@
 # Test & Verification Report
 
+## v0.7.4 binding checks
+
+Both builds passed. Node 26 ran 128 tests and Python 3.14 ran 34. The matching tests cover ambiguous names, room conflicts, numbered spotlights, auxiliary lights, stale entities and saved links. The independent WebGL 2 run produced 12 captures without console errors.
+
+The offline Chromium flow used the built panel, Python WebSocket handlers and a simulated registry. It checked a 360 × 640 layout, cancellation, one confirmed Identify request, moving to the next device without another request, manual selection, review warnings and saving. A second editor changed a link while the review was open. The first editor kept its unsaved selection until the user reloaded the winning change. Physical light responses and the native mobile app still require on-device verification.
+
 ## v0.7.3 release checks
 
 Both builds and all 135 tests passed (116 Node, 19 Python). The offline Chromium flow verified the setup screens, the light count after linking a test device, draft review, publication and dashboard changes. The WebGL 2 checks produced 12 captures without console errors. The English and Chinese screenshots use the Southlight example.

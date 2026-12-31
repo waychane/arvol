@@ -273,15 +273,27 @@ def ws_ha_context(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "house_control/bindings/suggest", vol.Required("plan_id"): str}
+    {
+        vol.Required("type"): "house_control/bindings/suggest",
+        vol.Required("plan_id"): str,
+        vol.Optional("area_bindings"): {str: str},
+    }
 )
 @callback
 def ws_suggest_bindings(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    found = _store(hass).get_plan(msg["plan_id"])
+    store = _store(hass)
+    found = store.get_plan(msg["plan_id"])
     if not found:
         connection.send_error(msg["id"], "not_found", f"Plan '{msg['plan_id']}' not found")
         return
-    connection.send_result(msg["id"], suggest_bindings(found["plan"], read_ha_context(hass)))
+    bindings = store.bindings_for_plan(msg["plan_id"], found["plan"])
+    result = suggest_bindings(
+        found["plan"],
+        read_ha_context(hass),
+        area_bindings=msg.get("area_bindings", bindings["areaBindings"]),
+        entity_bindings=bindings["entityBindings"],
+    )
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -290,11 +302,21 @@ def ws_suggest_bindings(hass: HomeAssistant, connection: websocket_api.ActiveCon
         vol.Required("plan_id"): str,
         vol.Optional("area_bindings", default={}): dict,
         vol.Optional("entity_bindings", default={}): dict,
+        vol.Optional("expected_revision"): int,
+        vol.Optional("expected_area_bindings"): {str: str},
+        vol.Optional("expected_entity_bindings"): {str: str},
     }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
 @_write_errors
 async def ws_save_bindings(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    res = await _store(hass).async_save_bindings(msg["plan_id"], msg["area_bindings"], msg["entity_bindings"])
+    res = await _store(hass).async_save_bindings(
+        msg["plan_id"],
+        msg["area_bindings"],
+        msg["entity_bindings"],
+        expected_revision=msg.get("expected_revision"),
+        expected_area_bindings=msg.get("expected_area_bindings"),
+        expected_entity_bindings=msg.get("expected_entity_bindings"),
+    )
     connection.send_result(msg["id"], res)

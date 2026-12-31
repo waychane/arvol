@@ -41,7 +41,7 @@ const SUPPORTED_DOMAINS = new Set([
 ]);
 
 function normalizeText(str = '') {
-  return String(str)
+  return String(str ?? '').normalize('NFKC')
     .toLowerCase()
     .replace(/[_\-./]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -140,11 +140,97 @@ export function defaultPositionForEntity(room, domain, floorHeight = 2.8) {
   }
 }
 
+// Keep in sync with custom_components/house_control/matching.py. Model hints
+// cannot override name checks or a user's confirmed bindings.
+const EXCLUDED_LIGHT = /指示|状态灯|背光|夜视|猫砂|猫厕所|喂食|摄像|净化器|洗衣机|冰箱|扫地机|洗碗机|烘干机|油烟机|旧绑定|已停用|\b(?:indicator|status|backlight|diagnostic|litter|feeder|camera|purifier|washer|dryer|fridge|vacuum|dishwasher|legacy|deprecated)\b/;
+const GENERIC_LIGHT = /^(?:(?:light|lamp|led|bulb|device|灯|光源|照明|灯具|设备)\s*\d*|(?:(?:aqara|hue|ikea)\s*)?(?:spot(?:\s*light)?|downlight|射灯|筒灯)(?:\s*[a-z])?)$/;
+const SPOT = /spot(?:\s*light)?|downlight|射灯|筒灯/;
+const UNQUALIFIED_LIGHT = /^(?:灯带|吸顶灯|主灯|落地灯|氛围灯|吊灯|台灯|壁灯|(?:led |light )?strip|(?:main|ceiling|floor|desk|wall|pendant|ambient) (?:lamp|light))$/;
+
+function counts(values) {
+  const result = new Map();
+  for (const v of values) result.set(v, (result.get(v) ?? 0) + 1);
+  return result;
+}
+
+// A fuzzy area suggestion alone is insufficient evidence to match a light.
+function sameAreaName(room, area) {
+  const rooms = [room.name || room.id, ...(room.aliases || [])].map(normalizeText).filter(Boolean);
+  const areas = [area.name || area.area_id, ...(area.aliases || [])].map(normalizeText).filter(Boolean);
+  const primary = /主卧|主卫|主人房|master|primary|main bed/;
+  const secondary = /客卧|次卧|客卫|公卫|guest|second bed/;
+  if ((rooms.some(n => primary.test(n)) && areas.some(n => secondary.test(n))) ||
+      (rooms.some(n => secondary.test(n)) && areas.some(n => primary.test(n)))) return false;
+
+  return rooms.some(n => areas.includes(n)) || Object.values(ROOM_SYNONYMS).some(terms =>
+    rooms.some(n => terms.includes(n)) && areas.some(n => terms.includes(n)));
+}
+
+function lightSuggestions(plan, roomToArea, entities, bindings) {
+  const reserved = new Set(Object.values(bindings));
+  const lights = entities
+    .filter(e => (!e.domain || e.domain === 'light') && /^light\.[a-z0-9_]+$/.test(e.entity_id))
+    .map(entity => ({ entity, label: normalizeText(entity.name) }));
+  const names = counts(lights.map(({ label }) => label));
+  const anchors = [];
+  for (const floor of plan.floors || []) {
+    const rooms = new Map((floor.rooms || []).map(room => [room.id, room]));
+    for (const anchor of floor.deviceAnchors || []) {
+      if (anchor.kind !== 'light' || !rooms.has(anchor.roomId)) continue;
+      anchors.push({ anchor, room: rooms.get(anchor.roomId), name: normalizeText(anchor.name) });
+    }
+  }
+  const anchorNames = counts(anchors.map(({ name }) => name));
+  const pairs = [];
+  for (const { anchor, room, name } of anchors) {
+    if (!name || EXCLUDED_LIGHT.test(name)) continue;
+    const area = roomToArea.get(room.id);
+    const prefixes = [room.name, area?.name, ...(area?.aliases || [])]
+      .map(normalizeText).filter(p => p.length >= 2).sort((a, b) => b.length - a.length);
+    const localName = label => {
+      if (prefixes.includes(label)) return '';
+      const prefix = prefixes.find(p => label.startsWith(p) && (/[^\x00-\x7F]$/.test(p) || label.startsWith(p + ' ')));
+      return prefix ? label.slice(prefix.length).trim() : label;
+    };
+    const local = localName(name);
+    if (local.length < 2 || /^\d+$/.test(local) || GENERIC_LIGHT.test(local)) continue;
+    if (/[\d一二三四五六七八九十]/.test(local) && (SPOT.test(local) || SPOT.test(normalizeText(anchor.subtype)))) continue;
+    for (const { entity, label } of lights) {
+      if (entity.area_id) {
+        if (entity.area_id !== area?.area_id || localName(label) !== local) continue;
+      } else if (entity.area_id !== null || name !== label || UNQUALIFIED_LIGHT.test(name)) {
+        continue;
+      }
+      pairs.push({ anchor, entity, name });
+    }
+  }
+
+  // Refuse ties in either direction, even when one of the matches is offline.
+  const byAnchor = counts(pairs.map(({ anchor }) => anchor.id));
+  const byEntity = counts(pairs.map(({ entity }) => entity.entity_id));
+  const result = [];
+  for (const { anchor, entity, name } of pairs) {
+    const id = entity.entity_id;
+    if (Object.hasOwn(bindings, anchor.id) || reserved.has(id) || byAnchor.get(anchor.id) !== 1 || byEntity.get(id) !== 1) continue;
+    if (!entity.area_id && (names.get(name) !== 1 || anchorNames.get(name) !== 1)) continue;
+    if (entity.available === false || entity.auto_match === false || ['unknown', 'unavailable'].includes(entity.state)
+        || entity.hidden_by || entity.disabled_by || entity.name === id
+        || EXCLUDED_LIGHT.test(normalizeText(id) + ' ' + normalizeText(entity.name))) continue;
+    result.push({
+      anchorId: anchor.id, anchorName: anchor.name, roomId: anchor.roomId,
+      haAreaId: entity.area_id ?? null, entityId: id, entityName: entity.name, domain: 'light',
+      confidence: entity.area_id ? 0.98 : 0.85, reason: entity.area_id ? 'name_area' : 'name_only',
+      requiresConfirmation: true, status: 'matched_existing_anchor',
+    });
+  }
+  return result;
+}
+
 /**
  * Match floor plan rooms and anchors against Home Assistant floors, areas, and entities.
  * Returns structured suggestions requiring explicit user confirmation before binding.
  */
-export function suggestEntityBindings(plan, haContext = {}) {
+export function suggestEntityBindings(plan, haContext = {}, { areaBindings = {}, entityBindings = {} } = {}) {
   const norm = normalizeFloorPlan(plan);
   const haFloors = Array.isArray(haContext.floors) ? haContext.floors : [];
   const haAreas = Array.isArray(haContext.areas) ? haContext.areas : [];
@@ -181,6 +267,7 @@ export function suggestEntityBindings(plan, haContext = {}) {
   // Match rooms to HA areas
   const roomMatches = [];
   const roomToArea = new Map();
+  const lightAreas = new Map();
 
   for (const floor of norm.floors) {
     for (const room of floor.rooms) {
@@ -188,8 +275,18 @@ export function suggestEntityBindings(plan, haContext = {}) {
         .map((area) => ({ area, score: scoreRoomAreaMatch(room, area) }))
         .filter((x) => x.score >= 0.45)
         .sort((a, b) => b.score - a.score);
-      const top = scored[0] || null;
-      if (top && top.score >= 0.6) roomToArea.set(room.id, top.area);
+      const saved = (Object.hasOwn(areaBindings, room.id) && areaBindings[room.id]) || room.haAreaId;
+      let top = scored[0] || null;
+      if (saved) {
+        const area = haAreas.find(a => a.area_id === saved);
+        top = area ? { area, score: 1 } : null;
+      } else if (top && scored[1]?.score === top.score) {
+        top = null;
+      }
+      if (top && top.score >= 0.6) {
+        roomToArea.set(room.id, top.area);
+        if (saved || sameAreaName(room, top.area)) lightAreas.set(room.id, top.area);
+      }
       roomMatches.push({
         floorId: floor.id,
         roomId: room.id,
@@ -197,7 +294,8 @@ export function suggestEntityBindings(plan, haContext = {}) {
         suggestedHaAreaId: top && top.score >= 0.6 ? top.area.area_id : null,
         suggestedHaAreaName: top && top.score >= 0.6 ? top.area.name : null,
         confidence: top ? roundM(top.score, 2) : 0,
-        alternatives: scored.slice(1, 4).map((x) => ({
+        ...(top && top.score >= 0.6 && !lightAreas.has(room.id) ? { autoMatch: false } : {}),
+        alternatives: scored.filter(x => x.area !== top?.area).slice(0, 3).map((x) => ({
           areaId: x.area.area_id,
           areaName: x.area.name,
           confidence: roundM(x.score, 2),
@@ -206,12 +304,21 @@ export function suggestEntityBindings(plan, haContext = {}) {
     }
   }
 
-  // Suggest entity-to-anchor bindings
-  const entitySuggestions = [];
+  // Do not guess which floor owns a repeated room name.
+  const areaUses = counts([...lightAreas.values()].map(area => area.area_id));
+  for (const match of roomMatches) {
+    if (areaUses.get(match.suggestedHaAreaId) > 1 && !Object.hasOwn(areaBindings, match.roomId)) {
+      match.autoMatch = false;
+      lightAreas.delete(match.roomId);
+    }
+  }
+
+  // Use the original labels, before normalization fills missing names with IDs.
+  const entitySuggestions = lightSuggestions(plan, lightAreas, haEntities, entityBindings);
   const entitiesByArea = new Map();
   for (const e of haEntities) {
     const domain = e.domain || String(e.entity_id || '').split('.')[0];
-    if (!SUPPORTED_DOMAINS.has(domain)) continue;
+    if (!SUPPORTED_DOMAINS.has(domain) || domain === 'light' || domain === 'switch' || /^(light|switch)\./.test(e.entity_id)) continue;
     const areaId = e.area_id || '__unassigned__';
     if (!entitiesByArea.has(areaId)) entitiesByArea.set(areaId, []);
     entitiesByArea.get(areaId).push({ ...e, domain });
@@ -227,14 +334,10 @@ export function suggestEntityBindings(plan, haContext = {}) {
 
       for (const ent of areaEntities) {
         // Try matching an existing anchor in this room of compatible kind
-        const compatibleKind = (anchor) =>
-          anchor.kind === ent.domain ||
-          (anchor.kind === 'light' && ent.domain === 'switch' && /light|lamp|灯/.test(normalizeText(ent.name || ent.entity_id)));
-
         let bestAnchor = null;
         let bestAnchorScore = 0;
         for (const a of roomAnchors) {
-          if (usedAnchors.has(a.id) || !compatibleKind(a)) continue;
+          if (usedAnchors.has(a.id) || a.kind !== ent.domain) continue;
           let s = 0.65;
           if (a.suggestedHaEntityId === ent.entity_id) s = 0.99;
           else if (normalizeText(ent.name || '').includes(normalizeText(a.name || ''))) s = 0.88;

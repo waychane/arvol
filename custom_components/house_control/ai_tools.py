@@ -514,10 +514,16 @@ class SuggestBindingsTool(llm.Tool):
     integration = DOMAIN
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
-        found = _store(hass).get_plan(tool_input.tool_args["plan_id"])
+        store = _store(hass)
+        plan_id = tool_input.tool_args["plan_id"]
+        found = store.get_plan(plan_id)
         if not found:
-            return _result({"error": f"Plan '{tool_input.tool_args['plan_id']}' not found."}, error=True)
-        return _result(suggest_bindings(found["plan"], read_ha_context(hass)))
+            return _result({"error": f"Plan '{plan_id}' not found."}, error=True)
+        saved = store.get_bindings(plan_id)
+        return _result(suggest_bindings(
+            found["plan"], read_ha_context(hass),
+            area_bindings=saved.get("areaBindings"), entity_bindings=saved.get("entityBindings"),
+        ))
 
 
 class GetBindingsTool(llm.Tool):

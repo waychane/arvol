@@ -19,33 +19,43 @@ function backend() {
     const reply = JSON.parse(line);
     const p = pending.get(reply.id);
     pending.delete(reply.id);
-    if (reply.error) p.reject(Error(reply.error));
+    if (typeof reply.error === 'string') p.reject(Error(reply.error));
     else p.resolve(reply);
   });
   proc.on('exit', () => {
     for (const p of pending.values()) p.reject(Error('Test backend exited'));
     pending.clear();
   });
-  const call = msg => new Promise((resolve, reject) => {
+  const request = msg => new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve, reject });
     proc.stdin.write(JSON.stringify({ msg, id }) + '\n');
   });
-  return { call, close: () => proc.stdin.end() };
+  const call = async msg => {
+    const reply = await request(msg);
+    if (reply.error) throw Error(reply.error.message);
+    return reply;
+  };
+  return { call, request, close: () => proc.stdin.end() };
 }
 
-async function installFixture() {
+async function installFixture(states) {
   await import('/house_control_static/ha-house-control.js');
   await import('/house_control_static/ha-house-control-panel.js');
   const f = window.fixture = {
-    calls: [], failures: [], draft: null, published: null, saved: 0,
+    calls: [], services: [], failures: [], draft: null, published: null, saved: 0,
     board: { title: 'Test', views: [{ type: 'sections', sections: [] }] },
   };
   const fail = msg => { f.failures.push(msg); throw Error(msg); };
   const hass = {
-    user: { id: 'test', is_admin: true }, connected: true, language: 'zh-CN', states: {},
+    user: { id: 'test', is_admin: true }, connected: true, language: 'zh-CN', states,
     connection: { connected: true, subscribeEvents: async cb => {f.cb=cb;return ()=>{f.cb=null}} },
-    callService: async () => fail('Unexpected device command'),
+    async callService(domain, service, data) {
+      if (domain !== 'button' || service !== 'press' || data?.entity_id !== 'button.identify') {
+        fail('Unexpected device command');
+      }
+      f.services.push({ domain, service, data: structuredClone(data) });
+    },
     async callWS(msg) {
       f.calls.push(msg.type);
       if (msg.type === 'house_control/plans/list' && f.incompleteList) {
@@ -53,7 +63,8 @@ async function installFixture() {
         return {};
       }
       if(msg.type.startsWith('house_control/')){
-        const {result,events}=await window.py(msg);
+        const {result,events,error}=await window.py(msg);
+        if (error) throw error;
         if(msg.type==='house_control/plans/save_draft')f.draft=result.plan;
         if(msg.type==='house_control/plans/publish')f.published=f.draft;
         for(const [name,data]of events)f.cb?.({data});
@@ -86,6 +97,170 @@ async function installFixture() {
     document.body.replaceChildren(card);
   };
   f.mount();
+}
+
+async function checkBindings(page, api, planId, snapshot) {
+  const bedroom = page.locator('select[data-entity-anchor="sleep.cove"]');
+  const office = page.locator('select[data-entity-anchor="office.glow"]');
+  const area = page.locator('select[data-area-room="sleep"]');
+  const services = () => page.evaluate(() => window.fixture.services);
+  const saves = () => page.evaluate(() =>
+    window.fixture.calls.filter(type => type === 'house_control/bindings/save').length);
+  const preview = async () => {
+    await page.locator('#saveBindBtn').click();
+    await page.locator('#confirmBindings').waitFor();
+    assert.equal(await saves(), 0);
+  };
+  const cancel = async () => {
+    await page.locator('#modalBackdrop [data-modal-close]').first().click();
+    await page.locator('#modalBackdrop').waitFor({state:'hidden'});
+    assert.equal(await saves(), 0);
+  };
+  const fitsPhone = async selector => {
+    const positions = await page.locator(selector).evaluateAll(nodes => nodes.map(node => {
+      const {left, right} = node.getBoundingClientRect();
+      return [left, right];
+    }));
+    assert.ok(positions.length && positions.every(([left, right]) =>
+      left >= -1 && right <= 361 && right > left), 'Mobile layout overflow: ' + selector);
+  };
+  await page.locator('[data-do=lights]').first().click();
+  await bedroom.waitFor();
+  await snapshot('bindings');
+  await page.setViewportSize({width:360, height:640});
+  await fitsPhone('select[data-entity-anchor]:visible, #identifyLights, #suggestBtn, #saveBindBtn');
+  await snapshot('mobile-bindings');
+
+  await page.locator('#identifyLights').click();
+  const device = page.locator('#identifyDevice');
+  await device.selectOption('light.reading');
+  assert.equal(await page.locator('#identifyOnce').isDisabled(), true);
+  await device.selectOption('light.master_main');
+  await page.locator('#identifyOnce').click();
+  await page.locator('#confirmIdentify').waitFor();
+  await cancel();
+  assert.deepEqual(await services(), []);
+
+  await page.locator('#identifyLights').click();
+  await device.selectOption('light.master_main');
+  await page.locator('#identifyOnce').click();
+  await page.locator('#confirmIdentify').waitFor();
+  assert.deepEqual(await services(), []);
+  await snapshot('mobile-identify');
+  await page.locator('#confirmIdentify').click();
+  await page.locator('#identifyAnchor:enabled').waitFor();
+  const expectedPress = [{domain:'button', service:'press', data:{entity_id:'button.identify'}}];
+  assert.deepEqual(await services(), expectedPress);
+  await page.locator('#identifyAnchor').selectOption('sleep.cove');
+  await page.locator('#useAndNext').click();
+  assert.notEqual(await device.inputValue(), 'light.master_main');
+  assert.equal(await page.locator('#identifyAnchor').inputValue(), '');
+  assert.equal(await page.locator('#confirmIdentify').isVisible(), false);
+  await cancel();
+  assert.equal(await bedroom.inputValue(), 'light.master_main');
+  assert.deepEqual(await services(), expectedPress);
+
+  // A device without an Identify button can still be linked manually.
+  await page.locator('#identifyLights').click();
+  await device.selectOption('light.reading');
+  await page.locator('#identifyAnchor').selectOption('office.glow');
+  await page.locator('#useIdentified').click();
+  assert.equal(await office.inputValue(), 'light.reading');
+  assert.equal(await bedroom.inputValue(), 'light.master_main');
+  assert.equal(await saves(), 0);
+  await office.selectOption('');
+
+  // Suggestions should fill missing areas while respecting manual overrides.
+  await bedroom.selectOption('light.reading');
+  await page.locator('#suggestBtn').click();
+  await page.waitForFunction(() => document.querySelector('house-control-panel').shadowRoot
+    .querySelector('select[data-area-room="lounge"]')?.value === 'living_area');
+  assert.equal(await bedroom.inputValue(), 'light.reading');
+  await bedroom.selectOption('light.master_main');
+  await office.selectOption('light.master_main');
+  await preview();
+  const ack = page.locator('#ackBindings');
+  const confirm = page.locator('#confirmBindings');
+  assert.equal(await ack.isVisible(), true);
+  assert.equal(await confirm.isDisabled(), true);
+  await fitsPhone('#modalBackdrop [role=dialog], #confirmBindings');
+  await snapshot('mobile-binding-preview');
+  await ack.check();
+  assert.equal(await confirm.isEnabled(), true);
+  await cancel();
+  assert.equal(await office.inputValue(), 'light.master_main');
+  assert.equal(await bedroom.inputValue(), 'light.master_main');
+  await office.selectOption('');
+
+  await page.setViewportSize({width:1200, height:800});
+  await page.locator('[data-tab=bindings]').click();
+  await page.locator('#stage').click();
+  assert.equal(await bedroom.inputValue(), 'light.master_main');
+  await page.locator('[data-tab=edit]').click();
+  await page.locator('#modalConfirmOk').waitFor();
+  await cancel();
+  await page.locator('#planSelect').selectOption('template:southlight');
+  await page.locator('#modalConfirmOk').waitFor();
+  await cancel();
+  assert.equal(await page.locator('#planSelect').inputValue(), planId);
+  assert.equal(await bedroom.inputValue(), 'light.master_main');
+
+  for (const [room, entity] of [
+    ['living_area', 'light.master_main'],
+    ['master_area', 'switch.socket'],
+    ['master_area', 'light.indicator'],
+  ]) {
+    await area.selectOption(room);
+    await bedroom.selectOption(entity);
+    await preview();
+    assert.equal(await ack.isChecked(), false);
+    assert.equal(await confirm.isDisabled(), true);
+    await cancel();
+    assert.equal(await bedroom.inputValue(), entity);
+    assert.equal(await area.inputValue(), room);
+  }
+  await bedroom.selectOption('light.master_main');
+  await preview();
+  await snapshot('binding-preview');
+  assert.equal(await ack.isVisible(), false);
+  await confirm.click();
+  await page.locator('[data-step=dashboard]').first().waitFor();
+  assert.equal(await saves(), 1);
+  assert.deepEqual(await services(), expectedPress);
+  const {result} = await api.call({type:'house_control/plans/get', plan_id:planId, target:'published'});
+  assert.deepEqual(result.bindings, {'sleep.cove':'light.master_main'});
+  assert.equal(result.areaBindings.sleep, 'master_area');
+  console.log('Verified simulated Identify, mobile layout, binding warnings, preview, cancel and save.');
+}
+
+async function checkBindingConflict(page, api, copy) {
+  // A second editor saves while the first editor is reviewing a change.
+  // Omit the event deliberately so the stale write reaches the server.
+  await page.locator(`.tile[data-plan="${copy.id}"] [data-do=lights]`).click();
+  const bedroom = page.locator('select[data-entity-anchor="sleep.cove"]');
+  await bedroom.selectOption('light.master_main');
+  await page.locator('#saveBindBtn').click();
+  await page.locator('#confirmBindings').waitFor();
+  const get = {type:'house_control/plans/get', plan_id:copy.id, target:'draft'};
+  const {result} = await api.call(get);
+  const remote = {'sleep.cove':'light.reading'};
+  await api.call({
+    type:'house_control/bindings/save', plan_id:copy.id, expected_revision:copy.draftRevision,
+    area_bindings:result.areaBindings, entity_bindings:remote,
+    expected_area_bindings:result.areaBindings, expected_entity_bindings:result.bindings,
+  });
+  if (await page.locator('#ackBindings').isVisible()) await page.locator('#ackBindings').check();
+  await page.locator('#confirmBindings').click();
+  await page.locator('#modalBackdrop').waitFor({state:'hidden'});
+  await page.locator('#syncNotice:visible').waitFor();
+  assert.equal(await bedroom.inputValue(), 'light.master_main');
+  assert.deepEqual((await api.call(get)).result.bindings, remote);
+  await page.locator('#syncNotice button').click();
+  await page.locator('#modalConfirmOk').click();
+  await page.locator('#syncNotice').waitFor({state: 'hidden'});
+  assert.equal(await bedroom.inputValue(), 'light.reading');
+  assert.equal(await page.locator('#saveBindBtn').isDisabled(), true);
+  console.log('Stale binding review cannot overwrite another editor. Local selection preserved.');
 }
 
 async function run() {
@@ -142,8 +317,8 @@ async function run() {
       await first(`.tile[data-plan="${id}"]`).waitFor();
     };
     try {
-      await page.exposeFunction('py', api.call);
-      await page.evaluate(installFixture);
+      await page.exposeFunction('py', api.request);
+      await page.evaluate(installFixture, (await api.call({type:'fixture/states'})).result);
       await first('#flowHost [data-do=demo]').click();
       const toggle = first('.hc-toggle:visible');
       const checked = await toggle.getAttribute('aria-checked');
@@ -250,10 +425,7 @@ async function run() {
       await first('#modalBackdrop [data-modal-close]').click();
       console.log('Returned to Studio from a real card, updated and removed only that card.');
       await page.setViewportSize({width:1200, height:800});
-      await first('[data-do=lights]').click();
-      await first('[data-entity-anchor]').selectOption('light.master_main');
-      await first('#saveBindBtn').click();
-      await first('[data-step=dashboard]').waitFor();
+      await checkBindings(page, api, planId, snapshot);
       await step('library');
       await first('.tile .meter b').waitFor();
       assert.equal(await first('.tile .meter b').textContent(), '1/7');
@@ -282,6 +454,7 @@ async function run() {
       await first(`.tile[data-plan="${copy.id}"]`).waitFor();
       await checkAutoOpen(planId);
       assert.equal(await page.locator('#flowHost .tile').count(), 2);
+      await checkBindingConflict(page, api, copy);
       await api.call({
         type: 'house_control/plans/publish', plan_id: copy.id,
         expected_revision: copy.draftRevision, confirm: true,
@@ -317,6 +490,7 @@ async function run() {
       await first('.hc-progress:visible').click();
       await first('[data-step=review]').waitFor();
       console.log('Imported a YAML draft and reopened the default plan.');
+      assert.equal(await page.evaluate(() => window.fixture.services.length), 1);
       assert.deepEqual(await page.evaluate(() => window.fixture.failures), []);
       assert.deepEqual(errors, []);
       console.log('Published plan, library actions and responsive widths verified.');
