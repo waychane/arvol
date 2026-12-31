@@ -68,6 +68,7 @@ export function renderBindings(h, body) {
   body.innerHTML = `
     <section class="card link-tools">
       <h3>${tr('灯光绑定', 'Light links')}<span id="linkCount"></span></h3>
+      <button class="btn primary" id="openLightMap">${tr('图上编辑灯位', 'Edit on map')}</button>
       <div class="link-actions">
         <button class="btn" id="suggestBtn">${tr('自动匹配', 'Suggest')}</button>
         <button class="btn" id="identifyLights">${tr('逐灯识别', 'Identify')}</button>
@@ -79,6 +80,7 @@ export function renderBindings(h, body) {
       ${anchors.size ? '' : `<small>${tr('还没有灯位。请先在户型中添加灯位。', 'Add light positions to your plan first.')}</small>`}
     </section>
     <section class="card link-list" id="linkRooms"><h3>${tr('房间与区域', 'Rooms and areas')}</h3></section>`;
+  q('#openLightMap').onclick = () => h._openLightMap();
   const review = q('#saveBindBtn'), suggest = q('#suggestBtn'), identify = q('#identifyLights');
   const lights = makeFields(q('#linkLights'), anchors, entities, before.entityBindings, 'data-entity-anchor',
     anchorName, tr('未绑定', 'Not linked'), (e, id) => (online(e, h._hass.states) ? '' : tr('离线 / ', 'Offline / ')) + deviceName(e, id));

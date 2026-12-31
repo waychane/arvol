@@ -20,7 +20,7 @@ function plan(id) {
   }] };
 }
 
-function setup(t, options = {}) {
+function setup(t, options = {}, rawPlan = plan('first')) {
   const canvas = Object.assign(new EventTarget(), {
     style: {}, clientWidth: 500, clientHeight: 500,
     getBoundingClientRect() { return { width: this.clientWidth, height: this.clientHeight, left: 0, top: 0 }; },
@@ -49,7 +49,7 @@ function setup(t, options = {}) {
     performance, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, structuredClone,
   });
   const moves = [], toggles = [];
-  const scene = module.exports.createFloorPlanScene(canvas, plan('first'), {
+  const scene = module.exports.createFloorPlanScene(canvas, rawPlan, {
     viewMode: 'top', editable: true,
     onMoveFurniture: item => moves.push(item), onLightToggle: id => toggles.push(id),
     ...options,
@@ -66,6 +66,48 @@ function setup(t, options = {}) {
   };
   return { canvas, document, gpu, moves, pointer, scene, startDrag, toggles };
 }
+
+test('editing uses local light height on the active floor throughout camera and plan changes', t => {
+  const home = plan('two-storey');
+  const light = { id: 'strip', kind: 'light', roomId: 'study', position: [3.1, 3.5], elevation: 1.5, subtype: 'strip' };
+  home.floors.push({
+    id: 'upper', elevation: 3.8,
+    rooms: [{ ...home.floors[0].rooms[0], id: 'study' }],
+    deviceAnchors: [light],
+  });
+  let points;
+  const { canvas, scene, toggles } = setup(t, {
+    floorId: 'upper', editable: false, viewMode: 'isometric', onProject(list) { points = list; },
+  }, home);
+
+  function check() {
+    assert.equal(scene.floorId, 'upper');
+    assert.equal(points.length, 1);
+    assert.equal(points[0].id, light.id);
+    const [x, z] = light.position;
+    const projected = scene.project(x, light.elevation, z);
+    assert.ok(Math.hypot(projected.x - points[0].x, projected.y - points[0].y) < 1e-8);
+    const [u, v] = scene.unproject(points[0].x, points[0].y, light.elevation);
+    assert.ok(Math.hypot(x - u, z - v) < 1e-8);
+    const ground = scene.project(x, 0, z);
+    const [a, b] = scene.unproject(ground.x, ground.y);
+    assert.ok(Math.hypot(x - a, z - b) < 1e-8);
+  }
+  check();
+  canvas.clientWidth = 360;
+  scene.resize();
+  scene.setCamera({ azimuth: 147, zoom: 1.2 });
+  check();
+  light.position = [2.9, 2.7];
+  scene.setPlan(home);
+  check();
+  scene.setViewMode('top', { instant: true });
+  check();
+  scene.setFloor('ground');
+  scene.resize();
+  assert.equal(points[0].id, 'lamp');
+  assert.deepEqual(toggles, []);
+});
 
 test('narrow control views retain depth precision and room focus keeps foreground geometry', t => {
   const { canvas, gpu, scene } = setup(t, { editable: false, viewMode: 'isometric', onProject() {} });

@@ -52,6 +52,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ha_context)
     websocket_api.async_register_command(hass, ws_suggest_bindings)
     websocket_api.async_register_command(hass, ws_save_bindings)
+    websocket_api.async_register_command(hass, ws_save_lights)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/plans/list"})
@@ -69,8 +70,11 @@ def ws_list_plans(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 )
 @callback
 def ws_get_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    store = _store(hass)
-    found = store.get_plan(msg["plan_id"], msg["target"])
+    _send_plan(_store(hass), connection, msg, msg["target"])
+
+
+def _send_plan(store: HouseControlStore, connection: websocket_api.ActiveConnection, msg: dict[str, Any], target: str) -> None:
+    found = store.get_plan(msg["plan_id"], target)
     if not found:
         connection.send_error(msg["id"], "not_found", f"Plan '{msg['plan_id']}' not found")
         return
@@ -320,3 +324,29 @@ async def ws_save_bindings(hass: HomeAssistant, connection: websocket_api.Active
         expected_entity_bindings=msg.get("expected_entity_bindings"),
     )
     connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/lights/save",
+        vol.Required("plan_id"): str,
+        vol.Required("floor_id"): str,
+        vol.Required("device_anchors"): [dict],
+        vol.Required("entity_bindings"): {str: str},
+        vol.Required("expected_revision"): int,
+        vol.Required("expected_area_bindings"): {str: str},
+        vol.Required("expected_entity_bindings"): {str: str},
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_write_errors
+async def ws_save_lights(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    store = _store(hass)
+    await store.async_save_lights(
+        msg["plan_id"], msg["floor_id"], msg["device_anchors"], msg["entity_bindings"],
+        expected_revision=msg["expected_revision"],
+        expected_area_bindings=msg["expected_area_bindings"],
+        expected_entity_bindings=msg["expected_entity_bindings"],
+    )
+    _send_plan(store, connection, msg, "auto")

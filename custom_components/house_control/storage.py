@@ -24,7 +24,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .matching import read_ha_context
-from .validation import plan_area, sanitize_plan, validate_plan
+from .validation import plan_area, point_in_polygon, sanitize_plan, validate_plan
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 
@@ -55,6 +55,81 @@ def _binding_ids(plan: dict[str, Any]) -> tuple[set[str], set[str]]:
         rooms.update(r["id"] for r in floor.get("rooms", []) if isinstance(r.get("id"), str))
         lights.update(a["id"] for a in floor.get("deviceAnchors", []) if a.get("kind") == "light" and isinstance(a.get("id"), str))
     return rooms, lights
+
+
+def _check_binding_snapshot(
+    current: dict[str, Any], expected_areas: dict[str, str] | None, expected_entities: dict[str, str] | None,
+) -> None:
+    # Binding-only saves do not advance the plan revision. Compare exactly
+    # what the client reviewed, excluding anchors unique to other revisions.
+    if (
+        (expected_areas is not None and current["areaBindings"] != expected_areas)
+        or (expected_entities is not None and current["entityBindings"] != expected_entities)
+    ):
+        raise RevisionConflict("Bindings changed. Reload the plan and review the changes before saving.")
+
+
+def _check_entity_ids(bindings: dict[str, str]) -> None:
+    if not all(isinstance(v, str) and re.fullmatch(r"(?:light|switch)\.[a-z0-9_]+", v) for v in bindings.values()):
+        raise ValueError("Only light and switch entity IDs can be bound to light anchors.")
+
+
+def _replace_floor_lights(
+    plan: dict[str, Any], floor_id: str, anchors: list[dict[str, Any]], reserved: set[str],
+) -> tuple[set[str], bool]:
+    """Apply the light editor's changes to a private copy, preserving non-light objects."""
+    floors = [floor for floor in plan["floors"] if floor.get("id") == floor_id]
+    if len(floors) != 1:
+        raise ValueError("Expected one matching floor.")
+    floor = floors[0]
+    original = floor.get("deviceAnchors", [])
+    anchor_ids = [a.get("id") for f in plan["floors"] for a in f.get("deviceAnchors", [])]
+    if not all(isinstance(key, str) for key in anchor_ids) or len(set(anchor_ids)) != len(anchor_ids):
+        raise ValueError("Repair missing or duplicate anchor IDs before editing lights.")
+    old = {item["id"]: item for item in original if item.get("kind") == "light"}
+    # Keep imported metadata out of the editing surface, even for partial clients.
+    fields = {"id", "kind", "name", "roomId", "position", "subtype", "rotation", "length", "elevation"}
+    lights = {}
+    for item in sanitize_plan(anchors):
+        if not isinstance(item, dict) or item.get("kind") != "light":
+            raise ValueError("Only light anchors can be edited here.")
+        key = item.get("id")
+        _assert_safe_id(key, "light ID")
+        if key in lights or (key not in old and key in reserved):
+            raise ValueError("That light ID is already in use.")
+        previous = old.get(key, {})
+        if any(k not in previous or item[k] != previous[k] for k in item.keys() - fields):
+            raise ValueError("Unsupported light properties.")
+        if not previous or item.get("name") != previous.get("name"):
+            name = item.get("name")
+            if not isinstance(name, str) or not name.strip() or len(name) > 80:
+                raise ValueError("Light name must contain 1 to 80 characters.")
+        if "subtype" in item and (not isinstance(item["subtype"], str) or len(item["subtype"]) > 40):
+            raise ValueError("Invalid light type.")
+        for field, low, high in (("length", 0.1, 20), ("rotation", -360, 360), ("elevation", 0, 10)):
+            if field in item and (type(item[field]) not in (int, float) or not low <= item[field] <= high):
+                raise ValueError(f"Invalid light {field}.")
+        lights[key] = {**previous, **item}
+
+    if lights == old:
+        return set(lights), False
+    # Retain interleaved sensors and switches in their original order.
+    floor["deviceAnchors"] = [
+        lights[a["id"]] if a.get("kind") == "light" else a
+        for a in original if a.get("kind") != "light" or a["id"] in lights
+    ] + [item for key, item in lights.items() if key not in old]
+    if sum(len(f.get("deviceAnchors", [])) for f in plan["floors"]) > 1000:
+        raise ValueError("Too many device anchors.")
+    errors = validate_plan(plan)["errors"]
+    if errors:
+        raise ValueError(f"{errors[0]['path']}: {errors[0]['message']}")
+    polygons = {room["id"]: room["polygon"] for room in floor.get("rooms", [])}
+    for key, light in lights.items():
+        previous = old.get(key, {})
+        if any(light[k] != previous.get(k) for k in ("roomId", "position")):
+            if not point_in_polygon(light["position"], polygons[light["roomId"]], tol=1e-6):
+                raise ValueError("Place the light inside its assigned room.")
+    return set(lights), True
 
 
 class HouseControlStore:
@@ -254,13 +329,14 @@ class HouseControlStore:
 
     async def _save_edit(
         self, data: dict[str, Any], plan_id: str, plan: dict[str, Any], reason: str,
+        *, action: str = "draft_saved",
     ) -> dict[str, Any]:
         prev = data["drafts"].get(plan_id) or data["published"].get(plan_id)
         if prev is not None:
             stack = data["undo"].setdefault(plan_id, [])
             stack.append(prev)
             del stack[:-MAX_UNDO_PER_PLAN]
-        return await self._save_snapshot(data, plan_id, plan, reason, "draft_saved")
+        return await self._save_snapshot(data, plan_id, plan, reason, action)
 
     async def async_rename_plan(
         self, plan_id: str, name: str, *, expected_revision: int,
@@ -453,21 +529,14 @@ class HouseControlStore:
             plan = data["drafts"].get(plan_id) or data["published"].get(plan_id)
             if not plan:
                 raise ValueError(f"Plan '{plan_id}' not found.")
-            # Binding-only saves do not advance the plan revision. Compare exactly
-            # what the client reviewed, excluding anchors unique to other revisions.
             current = self.bindings_for_plan(plan_id, plan)
-            if (
-                (expected_area_bindings is not None and current["areaBindings"] != expected_area_bindings)
-                or (expected_entity_bindings is not None and current["entityBindings"] != expected_entity_bindings)
-            ):
-                raise RevisionConflict("Bindings changed. Reload the plan and review the changes before saving.")
+            _check_binding_snapshot(current, expected_area_bindings, expected_entity_bindings)
             rooms, lights = _binding_ids(plan)
             if not rooms.issuperset(area_bindings) or not lights.issuperset(entity_bindings):
                 raise ValueError("Unknown room or light anchor. Save the draft before binding devices.")
             if not all(isinstance(v, str) and v for v in area_bindings.values()):
                 raise ValueError("Area IDs must be non-empty strings.")
-            if not all(isinstance(v, str) and re.fullmatch(r"(?:light|switch)\.[a-z0-9_]+", v) for v in entity_bindings.values()):
-                raise ValueError("Only light and switch entity IDs can be bound to light anchors.")
+            _check_entity_ids(entity_bindings)
             if any(x is not None for x in (expected_revision, expected_area_bindings, expected_entity_bindings)):
                 self._check_binding_targets(current, area_bindings, entity_bindings)
             record = self.get_bindings(plan_id)
@@ -478,6 +547,41 @@ class HouseControlStore:
             data["bindings"][plan_id] = record
             await self._async_persist(data, plan_id, "bindings_saved")
             return self.bindings_for_plan(plan_id, plan)
+
+    async def async_save_lights(
+        self, plan_id: str, floor_id: str, device_anchors: list[dict[str, Any]],
+        entity_bindings: dict[str, str], *, expected_revision: int,
+        expected_area_bindings: dict[str, str], expected_entity_bindings: dict[str, str],
+    ) -> None:
+        """Commit one floor's light positions and links in a single storage write."""
+        async with self._lock:
+            plan = deepcopy(self._checked_plan(plan_id, expected_revision))
+            current = self.bindings_for_plan(plan_id, plan)
+            _check_binding_snapshot(current, expected_area_bindings, expected_entity_bindings)
+            data = self._begin(plan_id)
+            record = self.get_bindings(plan_id)
+            published = data["published"].get(plan_id, {})
+            # A new light must never silently acquire another revision's real device.
+            reserved = _binding_ids(published)[1] | set(record["entityBindings"])
+            ids, edited = _replace_floor_lights(plan, floor_id, device_anchors, reserved)
+            if not ids.issuperset(entity_bindings):
+                raise ValueError("Bindings must reference lights on the edited floor.")
+            _check_entity_ids(entity_bindings)
+            self._check_binding_targets(current, {}, entity_bindings)
+            # A removed light can still be present in the published plan or undo history.
+            # Only unlink a visible light explicitly left blank on the reviewed floor.
+            links = {k: v for k, v in record["entityBindings"].items() if k not in ids} | entity_bindings
+            changed = links != record["entityBindings"]
+            if changed:
+                record["entityBindings"] = links
+                record["updatedAt"] = datetime.now(timezone.utc).isoformat()
+                data["bindings"][plan_id] = record
+            if edited:
+                # Published cards ignore draft-only events but must reload changed links.
+                action = "bindings_saved" if changed else "draft_saved"
+                await self._save_edit(data, plan_id, plan, "edit_lights", action=action)
+            elif changed:
+                await self._async_persist(data, plan_id, "bindings_saved")
 
     @staticmethod
     def _record_revision(data: dict[str, Any], plan_id: str, plan: dict[str, Any], reason: str) -> str:

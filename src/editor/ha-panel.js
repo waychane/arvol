@@ -17,6 +17,7 @@ import { renderLibrary, getDefaultId } from './library.js';
 import { renderProgress } from './progress.js';
 import { showDashboard } from './dashboard.js';
 import { watchViewport } from './viewport.js';
+import { mountLightEditor } from './light-editor.js';
 import { renderBindings } from './bindings.js';
 import bindingCss from './bindings.css';
 import studioCss from './studio.css';
@@ -461,6 +462,7 @@ class HouseControlPanel extends HTMLElement {
         if (this._online) void this._retrySync({ automatic: true });
       }
       this._lights?.sync();
+      this._lightEditor?.sync();
     }
   }
 
@@ -567,6 +569,8 @@ class HouseControlPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._lightEditor?.dispose();
+    this._lightEditor = this._mapRequest = null;
     this._startupRequest = null;
     this._disposeFlow?.();
     this._disposeFlow = null;
@@ -626,6 +630,7 @@ class HouseControlPanel extends HTMLElement {
   }
 
   async _applyUrlIntent() {
+    if (this._lightEditor) return;
     if (this._screenName === 'startup') return;
     const { planId, mode } = this._readUrlIntent();
     if (!planId || !this._plans.some(p => p.id === planId)) return;
@@ -1343,6 +1348,7 @@ class HouseControlPanel extends HTMLElement {
         this._tab = action === 'lights' ? 'bindings' : 'edit';
         this._setMode('edit');
         this.shadowRoot.querySelector(`[data-tab="${this._tab}"]`).click();
+        if (action === 'lights') await this._openLightMap();
       } else this._setMode('control');
     } catch (err) {
       if (current()) this._toast(err.message || tr('操作失败，请重试', 'Action failed. Please retry.'));
@@ -1557,6 +1563,10 @@ class HouseControlPanel extends HTMLElement {
         if (this._screenName === 'startup') {
           if (this._startupRequest) this._startupRequest.changed = true;
           else await this._startStudio();
+          return;
+        }
+        if (this._lightEditor && pid === this._activePlanId) {
+          this._lightEditor.invalidate();
           return;
         }
         const inLibrary = ['home', 'library'].includes(this._screenName);
@@ -2058,6 +2068,64 @@ class HouseControlPanel extends HTMLElement {
       body.querySelector('#rotPlus').onclick = () => this._controller.rotateFurniture(sel.object.id, { delta: 90 });
       body.querySelector('#applyFurnBtn').onclick = () => applyFurnitureInputs(this._controller, sel.object.id, body);
       body.querySelector('#delObjBtn').onclick = () => this._controller.deleteSelected();
+    }
+  }
+
+  async _openLightMap() {
+    const id = this._activePlanId;
+    if (!id || !this._isAdmin() || this._lightEditor || this._committing || this._mapRequest) return;
+    if (this._formDirty) return this._leaveBindings(() => this._openLightMap());
+    const request = this._mapRequest = {};
+    const panel = this.shadowRoot.getElementById('panelRoot');
+    const shell = this.shadowRoot.getElementById('appShell');
+    const element = document.createElement('div');
+    element.id = 'lightEditor';
+    const session = this._hass.connection;
+    const current = () => this.isConnected && this._activePlanId === id && this._tab === 'bindings' &&
+      this._mode === 'edit' && !this._screenName && this._isAdmin() && !this._formDirty &&
+      this._hass.connection === session && this._mapRequest === request;
+    shell.inert = true;
+    try {
+      if (!await this._flushDraft() || !current()) return;
+      // Fetch the unmodified snapshot. The scene model adds defaults which must
+      // never turn a link-only edit into a new floor plan revision.
+      const [snapshot, context] = await Promise.all([
+        this._hass.callWS({ type: 'house_control/plans/get', plan_id: id, target: 'auto' }),
+        this._hass.callWS({ type: 'house_control/ha_context' }),
+      ]);
+      if (!current()) return;
+      if (snapshot?.plan?.id !== id || !snapshot.plan.floors?.length || !Array.isArray(context?.entities)) {
+        throw new Error('Invalid light editor data');
+      }
+      this._haContext = context;
+      panel.append(element);
+      this._lightEditor = mountLightEditor(this, element, snapshot, context, async () => {
+        if (!element.isConnected || this._committing || element.inert) return;
+        element.inert = true;
+        this._lightEditor.dispose();
+        this._lightEditor = null;
+        try {
+          if (this._activePlanId === id && this._online) {
+            await this._refreshPlanList();
+            if (this.isConnected && this._activePlanId === id) {
+              if (this._plans.some(p => p.id === id)) {
+                await this._loadHAPlan(id, { keepCamera: true });
+              } else await this._flow('library');
+            }
+          }
+        } finally {
+          shell.inert = !!this._screenName;
+          this.shadowRoot.getElementById('openLightMap')?.focus({ preventScroll: true });
+        }
+      });
+    } catch {
+      element.remove();
+      if (current()) this._toast(this._tr('无法打开灯位编辑，请检查连接后重试', 'Could not load lights. Check your connection.'));
+    } finally {
+      if (this._mapRequest === request) {
+        this._mapRequest = null;
+        shell.inert = !!this._lightEditor || !!this._screenName;
+      }
     }
   }
 

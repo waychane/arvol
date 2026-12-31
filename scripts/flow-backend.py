@@ -20,6 +20,7 @@ COMMANDS = {
     "house_control/plans/revisions": websocket.ws_list_revisions,
     "house_control/ha_context": websocket.ws_ha_context,
     "house_control/bindings/save": websocket.ws_save_bindings,
+    "house_control/lights/save": websocket.ws_save_lights,
     "house_control/bindings/suggest": websocket.ws_suggest_bindings,
 }
 

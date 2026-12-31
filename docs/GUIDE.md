@@ -58,12 +58,20 @@ The AI service you choose receives anything you send it. Its tools can read floo
 
 ### Identify and link lights
 
-Open **Link lights** from Setup or **Bindings** in the editor.
+Open the **Light editor** from **My plans → Lights linked**. In **Setup**, choose **Link lights** or **Edit** in the lighting step. From the plan editor, choose **Bindings → Edit on map**.
 
-1. **Check rooms and areas.** Choose the Home Assistant area for each room. **Suggest** fills empty fields and respects manual selections and fields you cleared. Ambiguous lights stay blank. A light without an area needs a unique full name match.
-2. **Identify similar lights at home.** Select **Identify**, choose a light and check its entity ID. Select **Identify → Confirm once**. The light may flash briefly. Choose the position that responded, then **Use light** or **Use & next**. Moving to another light sends no command. If the device has no usable Identify button, select the position manually. Arvol never cycles power to identify a light.
-3. **Review** additions, replacements and removals. If two positions share a device, check that they should control the same circuit. Check switches, special-purpose lights and devices in another area before accepting them. **Back** keeps your selections.
-4. **Save links** updates Studio and published cards immediately without changing the current light states. You don’t need to publish the plan again. To remove a link, select **Not linked**, review and save.
+1. **Place the lights.** Switch between the top view and 3D. Select a position to rename, drag, nudge or delete it. For a light strip you can also adjust its length and direction. To add a position, choose **+**, select a type and tap the plan. Use undo and redo to check your edits.
+2. **Choose a device.** Select a position and search by name or entity ID. To unlink a light without deleting its position, open the linked device and remove the link.
+3. **Identify similar lights at home.** The map offers **Identify** for unlinked, online lights with a dedicated Identify button. Check the entity ID and confirm each request. The light may flash briefly. Tap the position that responded, then apply your choice or continue to the next light. Switching lights sends no command. Arvol never cycles power to identify a light or guesses its position.
+4. **Review and save.** Check any shared devices, especially if two positions should control different circuits. Saving leaves the lights on or off as they were.
+
+#### When changes take effect
+
+Links for existing positions take effect immediately, including on published cards. Position edits go into a draft. For example, if you move a light and change its device, the card controls the new device at the old position until you publish. Deleting a position from the draft keeps the published position and its link working until you publish the change.
+
+#### Rooms and suggestions
+
+Close the map to return to **Bindings**. Assign each room a Home Assistant area, then choose **Suggest** to fill empty fields. It preserves manual selections and fields you cleared. Ambiguous matches stay blank. A light without an area needs a unique full name match. Check switches, special-purpose lights and devices in other areas before choosing **Review → Save links**.
 
 If another editor saves changes first, Studio keeps your selections and asks you to sync. Note any choices you want to keep before reloading. Reloading discards local edits.
 

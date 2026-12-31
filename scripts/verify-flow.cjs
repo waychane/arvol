@@ -99,6 +99,118 @@ async function installFixture(states) {
   f.mount();
 }
 
+const expectedPress = [{domain:'button', service:'press', data:{entity_id:'button.identify'}}];
+
+function lightMap(page) {
+  const root = page.locator('#lightEditor');
+  const act = action => root.locator(`[data-act="${action}"]:visible`).first().click();
+  const pin = root.locator('.pin[data-id="lounge.glow"]');
+  const rename = async name => {
+    await act('edit');
+    const field = root.locator('#rename');
+    await field.fill(name);
+    await field.press('Enter');
+    await act('back');
+    assert.equal(await root.locator('.name b').textContent(), name);
+  };
+  return { root, act, pin, rename };
+}
+
+async function checkLightMap(page, snapshot) {
+  const { root, act, pin, rename } = lightMap(page);
+  await pin.waitFor();
+  assert.equal(await root.locator('.pin').count(), 7);
+  await snapshot('light-map');
+  await act('top');
+  await pin.click();
+  const current = root.locator('.name b');
+  const initialName = await current.textContent();
+  await rename('Reading corner');
+  await act('undo');
+  assert.equal(await current.textContent(), initialName);
+  await act('redo');
+  assert.equal(await current.textContent(), 'Reading corner');
+
+  // Drag within the living room. The review must include both changes.
+  await pin.click();
+  const box = await pin.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y - 10, {steps: 6});
+  await page.mouse.up();
+  await act('review');
+  const review = await root.locator('#dialog').textContent();
+  assert.match(review, /Reading corner/);
+  assert.match(review, /移动|moved/i);
+  await root.locator('#dialog [data-act=close]').first().click();
+
+  for (const [width, height] of [[360, 640], [780, 560], [360, 640]]) {
+    await page.setViewportSize({width, height});
+    await pin.waitFor();
+    assert.equal(await current.textContent(), 'Reading corner');
+    const stage = await root.locator('#stage').boundingBox();
+    assert.ok(stage.width >= 260 && stage.height >= 240, 'Map collapsed at ' + width);
+    const bounds = await root.locator('#maphead button:visible, .connect button:visible')
+      .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.ok(bounds.length >= 4 && bounds.every(b => b.left >= -1 && b.right <= width + 1 &&
+      b.top >= -1 && b.bottom <= height + 1), 'Map controls overflow at ' + width);
+  }
+  await snapshot('mobile-light-map');
+  await act('identify');
+  await act('identifyOnce');
+  await root.locator('[data-act=press]').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.services), []);
+  await act('press');
+  await root.locator('[data-act=press]').waitFor({state:'hidden'});
+  await page.waitForFunction(() => window.fixture.services.length > 0);
+  await pin.click();
+  await snapshot('mobile-map-identify');
+  await act('use');
+  await root.locator('.pin.bound[data-id="lounge.glow"]').waitFor();
+  await act('menu');
+  await root.locator('#dialog [data-act=undo]').click();
+  await root.locator('.pin.unbound[data-id="lounge.glow"]').waitFor();
+  await act('exit');
+  await act('discard');
+  await root.waitFor({state:'hidden'});
+  // Keep the legacy Identify check independent. No changes survived discard.
+  assert.deepEqual(await page.evaluate(() => window.fixture.services.splice(0)), expectedPress);
+  assert.deepEqual(await page.evaluate(() => window.fixture.calls.filter(type =>
+    ['house_control/lights/save', 'house_control/bindings/save'].includes(type))), []);
+  await page.setViewportSize({width:1200, height:800});
+  console.log('Light map resize, drag, rename, undo/redo, simulated Identify and discard verified.');
+}
+
+async function saveLightMap(page, api, copy, snapshot) {
+  const { root, act, pin, rename } = lightMap(page);
+  const saves = () => page.evaluate(() =>
+    window.fixture.calls.filter(type => type === 'house_control/lights/save').length);
+  await page.locator('#openLightMap').click();
+  await pin.click();
+  await rename('Reading corner');
+  await act('devices');
+  await root.locator('[data-act=choose][data-v="light.master_main"]').click();
+  await act('review');
+  await root.locator('#dialog [data-act=save]').waitFor();
+  assert.equal(await saves(), 0);
+  const ack = root.locator('#ack');
+  if (await ack.isVisible()) await ack.check();
+  await snapshot('light-map-review');
+  await act('save');
+  await root.locator('#dialog').waitFor({state:'hidden'});
+  assert.equal(await saves(), 1);
+  await act('exit');
+  await root.waitFor({state:'hidden'});
+  const {result} = await api.call({type:'house_control/plans/get', plan_id:copy.id, target:'draft'});
+  assert.equal(result.plan.metadata.revision, copy.draftRevision + 1);
+  assert.equal(result.plan.floors[0].deviceAnchors.find(a => a.id === 'lounge.glow').name, 'Reading corner');
+  assert.deepEqual(result.bindings, {'lounge.glow':'light.master_main', 'sleep.cove':'light.reading'});
+  assert.deepEqual(await page.evaluate(() => window.fixture.services), expectedPress);
+  console.log('Visual editor saved a light name and binding once and preserved unrelated links.');
+  return result.plan.metadata.revision;
+}
+
 async function checkBindings(page, api, planId, snapshot) {
   const bedroom = page.locator('select[data-entity-anchor="sleep.cove"]');
   const office = page.locator('select[data-entity-anchor="office.glow"]');
@@ -125,6 +237,7 @@ async function checkBindings(page, api, planId, snapshot) {
       left >= -1 && right <= 361 && right > left), 'Mobile layout overflow: ' + selector);
   };
   await page.locator('[data-do=lights]').first().click();
+  await checkLightMap(page, snapshot);
   await bedroom.waitFor();
   await snapshot('bindings');
   await page.setViewportSize({width:360, height:640});
@@ -149,7 +262,6 @@ async function checkBindings(page, api, planId, snapshot) {
   await snapshot('mobile-identify');
   await page.locator('#confirmIdentify').click();
   await page.locator('#identifyAnchor:enabled').waitFor();
-  const expectedPress = [{domain:'button', service:'press', data:{entity_id:'button.identify'}}];
   assert.deepEqual(await services(), expectedPress);
   await page.locator('#identifyAnchor').selectOption('sleep.cove');
   await page.locator('#useAndNext').click();
@@ -237,6 +349,8 @@ async function checkBindingConflict(page, api, copy) {
   // A second editor saves while the first editor is reviewing a change.
   // Omit the event deliberately so the stale write reaches the server.
   await page.locator(`.tile[data-plan="${copy.id}"] [data-do=lights]`).click();
+  await page.locator('#lightEditor [data-act=exit]').click();
+  await page.locator('#lightEditor').waitFor({state:'hidden'});
   const bedroom = page.locator('select[data-entity-anchor="sleep.cove"]');
   await bedroom.selectOption('light.master_main');
   await page.locator('#saveBindBtn').click();
@@ -455,9 +569,10 @@ async function run() {
       await checkAutoOpen(planId);
       assert.equal(await page.locator('#flowHost .tile').count(), 2);
       await checkBindingConflict(page, api, copy);
+      const editedRevision = await saveLightMap(page, api, copy, snapshot);
       await api.call({
         type: 'house_control/plans/publish', plan_id: copy.id,
-        expected_revision: copy.draftRevision, confirm: true,
+        expected_revision: editedRevision, confirm: true,
       });
       await mountFromSidebar();
       await first(`.tile[data-plan="${copy.id}"]`).waitFor();

@@ -68,7 +68,7 @@ export function createThemeLighting(scene, theme, bounds, { lowQuality = false }
 }
 
 // Bound an unspecified strip by the first wall in either direction, even in concave rooms.
-function fittedStripLength(anchor, polygon) {
+export function fittedStripLength(anchor, polygon) {
   const angle = THREE.MathUtils.degToRad(anchor.rotation || 0);
   const dx = Math.cos(angle), dz = -Math.sin(angle);
   let half = .6;

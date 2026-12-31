@@ -1,5 +1,11 @@
 # Test & Verification Report
 
+## v0.7.6 light editor
+
+Both builds passed. Node 26 ran 150 tests and Python 3.14 ran 40. Coverage includes translating between canvas and floor coordinates, floor elevation, the 2D fallback, device availability, ambiguous Identify targets, stale revisions, preserving other floors and rolling back a failed save.
+
+The Chromium flow ran the built Studio and card against isolated HA handlers. It checked dragging, renaming, undo, redo, screen resizing, one confirmed mock Identify request and leaving without saving. A separate edit saved the name and device link together, read the draft back and checked that another light kept its link. All 12 WebGL 2 captures completed without console errors. These checks use simulated viewports and device calls. They do not establish physical device response or native WebView behavior.
+
 ## v0.7.5 rendering checks
 
 Both builds passed. Node 26 ran 141 tests and Python 3.14 ran 34. The geometry checks cover wall corners in both directions, lowered walls, straight runs, T and cross junctions, angled walls, partitions, balcony railings and bay windows. They also check for overlapping furniture surfaces and verify depth precision on a narrow canvas and clipping during room focus.

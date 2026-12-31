@@ -54,6 +54,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     onProject,
   } = options;
 
+  let plan = normalizeFloorPlan(rawPlan);
   const projectsLights = typeof onProject === 'function';
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -73,7 +74,6 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 0.2, 200);
 
-  let plan = normalizeFloorPlan(rawPlan);
   let themeName = initialTheme || plan.theme || 'natural';
   let viewMode = initialViewMode || plan.camera?.mode || 'isometric';
   let activeFloorId = plan.floors[0]?.id;
@@ -161,10 +161,10 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     if (projectsLights && !editable) unit.pointLight.intensity *= 3;
   }
 
-  function rebuildContent({ keepCamera = false } = {}) {
+  function rebuildContent({ keepCamera = false, floorId = plan.floors[0]?.id } = {}) {
     cancelGesture();
     if (!keepCamera) {
-      activeFloorId = plan.floors[0]?.id;
+      activeFloorId = floorId;
       focusedRoomId = selected = null;
       lightStates.clear();
     }
@@ -445,6 +445,21 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   const ndc = new THREE.Vector2();
   const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hitPt = new THREE.Vector3();
+  const anchorPlane = floorPlane.clone();
+
+  // Use the same camera and canvas fractions as onProject. Anchor heights
+  // are measured from the active floor, including on upper storeys.
+  function project(x, elevation, z) {
+    tmpV.set(x, (activeFloor()?.elevation ?? 0) + (elevation ?? 0), z).project(camera);
+    return { x: (1 + tmpV.x) / 2, y: (1 - tmpV.y) / 2 };
+  }
+
+  function unproject(u, v, elevation = 0) {
+    ndc.set(2 * u - 1, 1 - 2 * v);
+    raycaster.setFromCamera(ndc, camera);
+    anchorPlane.constant = -((activeFloor()?.elevation ?? 0) + elevation);
+    return raycaster.ray.intersectPlane(anchorPlane, tmpV) ? [tmpV.x, tmpV.z] : [NaN, NaN];
+  }
 
   let drag = null;
   let draggingFurniture = null;
@@ -710,11 +725,19 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     interObs.observe(canvas);
   }
 
-  // Initial build
-  rebuildContent({ keepCamera: false });
-  resize();
+  // A failed first draw can fall back to a new 2D canvas. Do not leave
+  // observers, event handlers or a render loop on the discarded one.
+  try {
+    rebuildContent({ floorId: options.floorId });
+    resize();
+  } catch (error) {
+    dispose();
+    throw error;
+  }
 
   return {
+    project,
+    unproject,
     get plan() { return plan; },
     get theme() { return themeName; },
     get viewMode() { return viewMode; },
@@ -848,28 +871,30 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
 
     resize,
 
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      cancelGesture();
-      running = false;
-      if (raf) cancelAnimationFrame(raf);
-      resizeObs?.disconnect();
-      interObs?.disconnect();
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', cancelGesture);
-      canvas.removeEventListener('lostpointercapture', onCaptureLost);
-      canvas.removeEventListener('webglcontextlost', onContextLost);
-      canvas.removeEventListener('webglcontextrestored', onContextRestored);
-      canvas.removeEventListener('wheel', onWheel);
-      canvas.removeEventListener('contextmenu', onContextMenu);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityResume);
-      }
-      disposeContentResources();
-      renderer.dispose();
-    },
+    dispose,
   };
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    cancelGesture();
+    running = false;
+    if (raf) cancelAnimationFrame(raf);
+    resizeObs?.disconnect();
+    interObs?.disconnect();
+    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointermove', onPointerMove);
+    canvas.removeEventListener('pointerup', onPointerUp);
+    canvas.removeEventListener('pointercancel', cancelGesture);
+    canvas.removeEventListener('lostpointercapture', onCaptureLost);
+    canvas.removeEventListener('webglcontextlost', onContextLost);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored);
+    canvas.removeEventListener('wheel', onWheel);
+    canvas.removeEventListener('contextmenu', onContextMenu);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityResume);
+    }
+    disposeContentResources();
+    renderer.dispose();
+  }
 }

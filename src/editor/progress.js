@@ -47,7 +47,7 @@ function renderProgress(h,root,review) {
       [tr('核对模型','Review model'),reviewed?tr('已核对','Reviewed'):tr('对照平面图检查布局、门窗和家具','Compare layout, openings and furniture'),
         button('review',reviewed?tr('重新查看','Review'):tr('开始核对','Start review'),reviewed?'pg-link':'pg-primary')],
       [tr('配置灯光（可选）','Connect lights (optional)'),skipped?tr('已跳过','Skipped'):linked?tr(`已绑定 ${linked}/${count} 个灯位`,`${linked} of ${count} linked`):tr(`${count} 个灯位，可稍后配置`,`${count} ${count===1?'light':'lights'} in this plan`),
-        count&&step>=3?button('lights',step===3?tr('绑定灯光','Link lights'):tr('调整','Edit'),step===3?'pg-primary':'pg-link')+(step===3?button('skip',tr('稍后再说','Skip for now')):''):''],
+        step>=3?button('lights',!count?tr('添加灯位','Add lights'):step===3?tr('绑定灯光','Link lights'):tr('调整','Edit'),step===3?'pg-primary':'pg-link')+(step===3?button('skip',tr('稍后再说','Skip for now')):''):''],
       [tr('发布户型','Publish plan'),h._hasDraft?tr('使用这个户型的卡片也会更新','Updates cards using this plan'):tr('已发布','Published'),step===4?button('publish',tr('发布户型','Publish'),'pg-primary'):''],
       [tr('添加到仪表板','Add to dashboard'),cards.length?(h._hasDraft?tr('卡片仍显示上次发布的版本','Cards still show the last publication'):cards.map(c=>c.title).join(tr('、',', '))):step===5?tr('选择仪表板，预览并保存卡片','Choose a dashboard and preview the card'):tr('发布后即可添加','Available after publishing'),
         step===5 || cards.length?button('dashboard',cards.length?tr('管理卡片','Manage cards'):tr('添加到仪表板','Add to dashboard'),step===5?'pg-primary':'pg-link'):''],
