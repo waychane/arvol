@@ -161,6 +161,8 @@ Run `npm ci` and `npm run build` to regenerate the frontend. HA loads two ES mod
 
 Studio and v1 dashboard cards adapt their visible lights to `src/switchboard.js` and `src/console.js`. Selecting a projected light changes the active control only. The shared light controller routes power and brightness actions through the HA adapter. Binding changes cancel in-progress adjustments. A saved plan without bindings shows no simulated switches.
 
+In Studio control mode, the panel background extends to the bottom edge. The switchboard reserves gesture clearance inside the panel. Setup and editing still use the padded viewport. Dashboard cards calculate bottom clearance from their own height and the dynamic viewport height. Short room lists can grow up to the row height limit. Longer lists scroll independently of the dial and floor plan.
+
 ### Official LLM API (`ai_tools.py` — 18 Tools)
 Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select **Arvol**, external MCP clients automatically enumerate and call:
 - **Discovery & Guides**: `house_control__get_guide`, `house_control__list_plans`, `house_control__get_plan`, `house_control__get_plan_summary`

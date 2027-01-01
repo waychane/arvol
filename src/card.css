@@ -14,6 +14,8 @@ ha-card {
   border-radius:var(--ha-card-border-radius,16px);
   --rail-left:var(--safe-area-inset-left,env(safe-area-inset-left,0px));
   --rail-right:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
+  --rail-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));
+  --viewport-limit:calc(100dvh - 2px);
 }
 .board-card .rail-probe {
   position:absolute;inset:0 auto auto 0;visibility:hidden;pointer-events:none;
@@ -22,10 +24,12 @@ ha-card {
 .board-card #hc-switchboard {
   --left:max(0px,calc(var(--rail-left) - var(--hc-left,0px)));
   --side:max(0px,calc(var(--rail-right) - var(--hc-right,0px)));
+  /* Only reserve the part of the inset inside a viewport-height card. */
+  --safe-bottom:clamp(0px,calc(100cqh + var(--rail-bottom) - var(--viewport-limit)),var(--rail-bottom));
 }
 .board-card .layout {
   width:100%;height:clamp(570px,calc(330px + 82cqw),740px);
-  max-height:max(460px,calc(100dvh - 2px - var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))));
+  max-height:max(420px,var(--viewport-limit));
 }
 @container (min-width:688px) {
   .board-card .layout {height:clamp(560px,60cqw,740px)}

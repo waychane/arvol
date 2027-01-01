@@ -5105,9 +5105,9 @@ void main() {
   #hc-switchboard:lang(en) .hc-product:not(.hc-groups) .hc-rooms:has(button:nth-child(8)) button{flex-direction:column;gap:4px;padding-inline:6px;font-size:13px}
 }
 @container hc (max-width:687px) and ((min-height:421px) or (max-width:559px)) {
-  #hc-switchboard .hc-product{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-  #hc-switchboard .hc-home{--home-right:var(--side)}
-  #hc-switchboard .hc-nav{padding-bottom:0}
+  #hc-switchboard .hc-product:where(:not(.hc-groups)){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #hc-switchboard .hc-product:where(:not(.hc-groups)) .hc-home{--home-right:var(--side)}
+  #hc-switchboard .hc-product:where(:not(.hc-groups)) .hc-nav{padding-bottom:0}
 }
 @container hc (max-width:960px) or (max-height:590px) {
   #hc-switchboard .hc-home{--pad:16px}
@@ -5264,7 +5264,13 @@ void main() {
   #hc-switchboard .hc-groups{--panel-width:234px}
 }
 @container hc ((max-width:710px) and (orientation:portrait)) or (max-width:600px){
-  #hc-switchboard .hc-groups{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(clamp(194px,30.4cqh,278px) + var(--safe-bottom))}
+  /* Fit a divider, heading and four rows. Count the bottom margin toward
+     gesture clearance so the inset doesn't shrink the floor plan twice. */
+  #hc-switchboard .hc-groups{
+    --shelf-bottom:max(9px,var(--safe-bottom));
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) calc(clamp(196px,30.4cqh - 9px,269px) + var(--shelf-bottom));
+  }
   #hc-switchboard .hc-groups .hc-home{--home-right:var(--side)}
   #hc-switchboard .hc-groups .hc-nav{padding-bottom:0}
   #hc-switchboard .hc-groups .hc-corners{bottom:1px}
@@ -5290,7 +5296,7 @@ void main() {
   #hc-switchboard .hc-layer svg{display:none}
 }
 @container hc (max-height:525px) and (max-width:600px){
-  #hc-switchboard .hc-groups{grid-template-rows:minmax(0,1fr) calc(142px + var(--safe-bottom))}
+  #hc-switchboard .hc-groups{--shelf-bottom:max(3px,var(--safe-bottom));grid-template-rows:minmax(0,1fr) calc(139px + var(--shelf-bottom))}
 }
 @container hc (max-height:460px){
   #hc-switchboard .hc-groups .hc-rooms button{height:39px;flex-direction:row}
@@ -5304,6 +5310,7 @@ void main() {
 @container hc (max-height:285px){
   #hc-switchboard .hc-groups{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
   #hc-switchboard .hc-groups .hc-home{--home-right:var(--side)}
+  #hc-switchboard .hc-groups .hc-nav{padding-bottom:var(--safe-bottom)}
 }
 `;var sf=`#hc-switchboard .hc-control{
   --hc-metal-1:#929594;
@@ -5483,7 +5490,7 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
   --control-fill:color-mix(in srgb,var(--ink) 6%,var(--surface));
   --active-ink:#c6410e;
   padding-top:calc(var(--safe-top) + clamp(16px,3.4cqh,35px));
-  padding-bottom:calc(12px + var(--safe-bottom));
+  padding-bottom:max(12px,var(--safe-bottom));
 }
 #hc-switchboard.dark .hc-group-control {--active-ink:#ff895b}
 #hc-switchboard .hc-group-control .hc-device {flex:none;padding-bottom:0}
@@ -5522,8 +5529,9 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
 #hc-switchboard .hc-group-control .hc-channels {margin-top:clamp(14px,2.7cqh,30px);min-width:0}
 #hc-switchboard .hc-group-control .hc-list-title button {height:100%;gap:3px}
 #hc-switchboard .hc-group-control .hc-only {font-size:12px;color:var(--secondary-ink)}
-#hc-switchboard .hc-group-control .hc-list {container:lights / size;overflow-x:hidden}
-#hc-switchboard .hc-group-control .hc-list .hc-row {height:clamp(42px,16.666cqh,64px);gap:8px}
+#hc-switchboard .hc-group-control .hc-list {container:lights / size;overflow-x:hidden;display:flex;flex-direction:column}
+/* Give short room lists more generous touch targets. Keep long lists scrollable. */
+#hc-switchboard .hc-group-control .hc-list .hc-row {flex:1 0 auto;height:clamp(42px,16.666cqh,64px);max-height:64px;gap:8px}
 #hc-switchboard .hc-group-control .hc-list .hc-row:has(.hc-label small:not(:empty)) {min-height:46px}
 #hc-switchboard .hc-group-control .hc-list .hc-toggle {height:100%;width:44px}
 #hc-switchboard .hc-group-control .hc-channel {text-align:left}
@@ -5566,7 +5574,7 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
   #hc-switchboard .hc-control.hc-group-control {--inset:13px;padding-top:calc(6px + var(--safe-top));padding-bottom:var(--safe-bottom)}
   #hc-switchboard .hc-group-control .hc-name {font-size:16px;gap:1px}
   #hc-switchboard .hc-group-control .hc-name small {font-size:11px}
-  #hc-switchboard .hc-group-control .hc-dimmer {width:min(35cqh,158px);margin:1px 0 -7px}
+  #hc-switchboard .hc-group-control .hc-dimmer {width:min(35cqh,calc(158px - var(--safe-bottom) / 2));margin:1px 0 -7px}
   #hc-switchboard .hc-group-control :is(.hc-dimmer>span,.hc-caption) {display:none}
   #hc-switchboard .hc-group-control .hc-measure {font-size:min(7cqh,33px);transform:none}
   #hc-switchboard .hc-group-control .hc-power {margin-top:6px;gap:6px}
@@ -5578,10 +5586,10 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
 @container hc ((max-width:710px) and (orientation:portrait)) or (max-width:600px) {
   #hc-switchboard .hc-group-control {
     display:grid;grid-template-columns:minmax(0,44fr) minmax(0,56fr);grid-template-rows:minmax(0,1fr);
-    gap:16px;padding:9px calc(var(--side) + 14px) calc(var(--safe-bottom) + 9px) calc(var(--left) + 14px);
+    gap:16px;padding-inline:calc(var(--left) + 14px) calc(var(--side) + 14px);
     border-top:1px solid var(--line);
   }
-  #hc-switchboard .hc-control.hc-group-control {padding-top:9px;padding-bottom:calc(var(--safe-bottom) + 9px)}
+  #hc-switchboard .hc-control.hc-group-control {padding-top:9px;padding-bottom:var(--shelf-bottom)}
   #hc-switchboard .hc-group-control .hc-device {justify-content:space-between}
   #hc-switchboard .hc-group-control .hc-choice {display:flex;width:100%;justify-content:center;gap:1px}
   #hc-switchboard .hc-group-control .hc-choice .hc-name {height:auto;font-size:15px;gap:1px;flex:1}
@@ -5598,7 +5606,7 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
   #hc-switchboard .hc-group-control .hc-list-title {height:34px}
   #hc-switchboard .hc-group-control .hc-open {font-size:14px}
   #hc-switchboard .hc-group-control .hc-only {font-size:11px}
-  #hc-switchboard .hc-group-control .hc-list .hc-row {height:clamp(38px,25cqh,55px);gap:3px}
+  #hc-switchboard .hc-group-control .hc-list .hc-row {height:clamp(38px,25cqh,55px);max-height:55px;gap:3px}
   #hc-switchboard .hc-group-control .hc-list .hc-channel {gap:6px}
   #hc-switchboard .hc-group-control .hc-list .hc-channel svg {width:16px;height:16px}
   #hc-switchboard .hc-group-control .hc-list .hc-label {font-size:13px}
@@ -5618,7 +5626,7 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
   #hc-switchboard .hc-group-control .hc-open {font-size:13px}
 }
 @container hc (max-height:525px) and (max-width:600px) {
-  #hc-switchboard .hc-control.hc-group-control {padding-top:3px;padding-bottom:calc(var(--safe-bottom) + 3px)}
+  #hc-switchboard .hc-control.hc-group-control {padding-top:3px}
   #hc-switchboard .hc-group-control .hc-name small {display:none}
   #hc-switchboard .hc-group-control .hc-choice button {height:24px}
   #hc-switchboard .hc-group-control .hc-choice .hc-back {height:24px}
@@ -5929,6 +5937,8 @@ ha-card {
   border-radius:var(--ha-card-border-radius,16px);
   --rail-left:var(--safe-area-inset-left,env(safe-area-inset-left,0px));
   --rail-right:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
+  --rail-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));
+  --viewport-limit:calc(100dvh - 2px);
 }
 .board-card .rail-probe {
   position:absolute;inset:0 auto auto 0;visibility:hidden;pointer-events:none;
@@ -5937,10 +5947,12 @@ ha-card {
 .board-card #hc-switchboard {
   --left:max(0px,calc(var(--rail-left) - var(--hc-left,0px)));
   --side:max(0px,calc(var(--rail-right) - var(--hc-right,0px)));
+  /* Only reserve the part of the inset inside a viewport-height card. */
+  --safe-bottom:clamp(0px,calc(100cqh + var(--rail-bottom) - var(--viewport-limit)),var(--rail-bottom));
 }
 .board-card .layout {
   width:100%;height:clamp(570px,calc(330px + 82cqw),740px);
-  max-height:max(460px,calc(100dvh - 2px - var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))));
+  max-height:max(420px,var(--viewport-limit));
 }
 @container (min-width:688px) {
   .board-card .layout {height:clamp(560px,60cqw,740px)}

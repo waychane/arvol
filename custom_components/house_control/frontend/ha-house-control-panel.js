@@ -90,7 +90,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 */
-import{Ba as An,Ca as Xe,Da as In,Ea as Mn,Fa as En,Ga as Ln,Ha as Zt,Ia as Pn,Ja as Bn,Ka as Tn,La as Rn,Ma as Qt,Na as je,Oa as zn,Pa as Dn,Ra as Nn,Sa as On,Ta as Xt,Ua as Be,Va as Fn,Wa as St,Xa as at,Ya as qn,ua as Ii,va as $n,wa as kt,xa as Cn,ya as Mi,za as Ei}from"./shared-AESBQNDR.js";function jn(e,t){return`house-control:review:${e._hass.user?.id}:${t}`}function Hn(e,t){let i=jn(e,e._activePlanId),n={revision:e._serverRevision,skip:t};(e._progress||=new Map).set(i,n);try{localStorage.setItem(i,JSON.stringify(n))}catch{}}function Li(e,{id:t,hasDraft:i,draftRevision:n,lightCount:o,boundLightCount:a}){let r=jn(e,t),s=e._progress?.get(r);try{s||=JSON.parse(localStorage.getItem(r))}catch{}let d=o||0,h=Math.min(d,Math.max(0,a||0)),f=!!n&&s?.revision===n&&!(t===e._activePlanId&&e._pendingDraft),c=!i||f,u=!d||!h&&(!i||f&&s.skip===!0);return{step:c?!h&&!u?3:i?4:5:2,reviewed:c,skipped:u,count:d,linked:h}}function Un(e){let t=e._controller.plan.floors.flatMap(i=>(i.deviceAnchors||[]).filter(n=>n.kind==="light"));return Li(e,{id:e._activePlanId,hasDraft:e._hasDraft,draftRevision:e._serverRevision,lightCount:t.length,boundLightCount:t.filter(i=>Object.hasOwn(e._bindings,i.id)).length})}var Yn=`/* The library has its own scrollport, above the scene but below HA dialogs. */
+import{Ba as An,Ca as Xe,Da as In,Ea as Mn,Fa as En,Ga as Ln,Ha as Zt,Ia as Pn,Ja as Bn,Ka as Tn,La as Rn,Ma as Qt,Na as je,Oa as zn,Pa as Dn,Ra as Nn,Sa as On,Ta as Xt,Ua as Be,Va as Fn,Wa as St,Xa as at,Ya as qn,ua as Ii,va as $n,wa as kt,xa as Cn,ya as Mi,za as Ei}from"./shared-T3C4SDI4.js";function jn(e,t){return`house-control:review:${e._hass.user?.id}:${t}`}function Hn(e,t){let i=jn(e,e._activePlanId),n={revision:e._serverRevision,skip:t};(e._progress||=new Map).set(i,n);try{localStorage.setItem(i,JSON.stringify(n))}catch{}}function Li(e,{id:t,hasDraft:i,draftRevision:n,lightCount:o,boundLightCount:a}){let r=jn(e,t),s=e._progress?.get(r);try{s||=JSON.parse(localStorage.getItem(r))}catch{}let d=o||0,h=Math.min(d,Math.max(0,a||0)),f=!!n&&s?.revision===n&&!(t===e._activePlanId&&e._pendingDraft),c=!i||f,u=!d||!h&&(!i||f&&s.skip===!0);return{step:c?!h&&!u?3:i?4:5:2,reviewed:c,skipped:u,count:d,linked:h}}function Un(e){let t=e._controller.plan.floors.flatMap(i=>(i.deviceAnchors||[]).filter(n=>n.kind==="light"));return Li(e,{id:e._activePlanId,hasDraft:e._hasDraft,draftRevision:e._serverRevision,lightCount:t.length,boundLightCount:t.filter(i=>Object.hasOwn(e._bindings,i.id)).length})}var Yn=`/* The library has its own scrollport, above the scene but below HA dialogs. */
 .hc-library {
   --lib-paper: #fcfcfa;
   --lib-ink: #222524;
@@ -1467,7 +1467,10 @@ select.ctrl, input.ctrl {
 }
 .app.mode-control .topbar, .app.mode-control .bottom-dock, .app.mode-control #underlayLayer,
 .app.mode-control #webglFallback, .app.mode-edit #controlHost { display: none; }
-#controlHost { position: absolute; inset: 0; }
+/* Paint through the gesture area. Only the controls need bottom clearance.
+   The editor and setup screens still use the panel's padded viewport. */
+#controlHost { position: absolute; inset: 0 0 calc(-1 * var(--rail-bottom)); }
+#controlHost #hc-switchboard { --safe-bottom: var(--rail-bottom); }
 .panel-root:not(.safe-canvas) #controlHost {
   left: calc(-1 * var(--clear-left));
   right: calc(-1 * var(--clear-right));

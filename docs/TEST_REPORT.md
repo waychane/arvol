@@ -1,5 +1,12 @@
 # Test & Verification Report
 
+## v0.7.8 foldable layouts
+
+Both builds passed. The test suites passed 167 Node tests and 41 Python tests. The Chinese and English browser flows completed, and all 12 WebGL captures finished without console errors.
+
+- `node scripts/verify-rooms.cjs` checks the built Studio and card at 466 × 678, 951 × 669 and back. It verifies the panel edge, gesture clearance, a four-row list without scrolling, and a longer English list with an offline room. The last switch remains accessible after scrolling. A short embedded card retains its own height.
+- In an iPhone Duo simulator, an offline WKWebView used native insets of 84 points on the right and 34 at the bottom. The test resized the view to simulate the open screen and returned to the folded size. The canvas returned to 382 × 326 CSS pixels, the lighting panel reached the bottom edge and the controls stayed above the gesture area. Physical hardware was not tested.
+
 ## v0.7.7 room controls and localization
 
 Both builds passed with Node 26. The test suite passed 167 Node tests and 41 Python tests on Python 3.12. The WebGL 2 check captured 12 views with no console errors.

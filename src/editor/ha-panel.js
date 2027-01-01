@@ -104,7 +104,10 @@ const PANEL_EXTRA_CSS = `
 }
 .app.mode-control .topbar, .app.mode-control .bottom-dock, .app.mode-control #underlayLayer,
 .app.mode-control #webglFallback, .app.mode-edit #controlHost { display: none; }
-#controlHost { position: absolute; inset: 0; }
+/* Paint through the gesture area. Only the controls need bottom clearance.
+   The editor and setup screens still use the panel's padded viewport. */
+#controlHost { position: absolute; inset: 0 0 calc(-1 * var(--rail-bottom)); }
+#controlHost #hc-switchboard { --safe-bottom: var(--rail-bottom); }
 .panel-root:not(.safe-canvas) #controlHost {
   left: calc(-1 * var(--clear-left));
   right: calc(-1 * var(--clear-right));

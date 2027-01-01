@@ -122,10 +122,22 @@ async function check(browser, tag) {
     const style = window.test.element.style;
     style.setProperty('--safe-area-inset-right', '84px');
     style.setProperty('--safe-area-inset-bottom', '34px');
+    window.test.hass.states['light.sleep'].state = 'on';
+    window.test.sync();
   });
+  await q('.hc-only').click();
+  assert.equal(await q('.hc-list .hc-row').count(), 4);
+  const panel = tag === 'house-control-panel';
+  if (panel) {
+    await q('.hc-more').click();
+    await q('.hc-rail').click();
+    await q('#panelRoot.safe-canvas').waitFor();
+  }
   const sizes = [];
   for (const [width, height] of [[466, 678], [951, 669], [466, 678]]) {
     await page.setViewportSize({ width, height });
+    await page.evaluate(left => { document.body.style.marginLeft = left; },
+      panel && width > 700 ? '56px' : '0px');
     await page.waitForFunction(([w, h]) => {
       const root = window.test.element.shadowRoot;
       const rect = root.querySelector('.hc-render').getBoundingClientRect();
@@ -136,9 +148,44 @@ async function check(browser, tag) {
           return box.right <= w - 83 && box.bottom <= h - 33;
         });
     }, [width, height]);
+    // The surface must reach the edge while buttons stay above the gesture
+    // area. A short embedded card should retain its intrinsic height.
+    const layout = await page.evaluate(() => {
+      const root = window.test.element.shadowRoot;
+      const box = selector => root.querySelector(selector).getBoundingClientRect();
+      const list = root.querySelector('.hc-list');
+      return {
+        edge: innerHeight - box('.hc-control').bottom,
+        roomBottom: box('.hc-list .hc-row:last-child').bottom,
+        listBottom: box('.hc-list').bottom,
+        overflow: list.scrollHeight - list.clientHeight,
+      };
+    });
+    if (panel || width === 466) assert.ok(Math.abs(layout.edge) <= 1);
+    else assert.ok(layout.edge > 34);
+    assert.equal(layout.overflow, 0);
+    assert.ok(layout.roomBottom <= height - 33);
+    assert.ok(layout.listBottom - layout.roomBottom < 3);
     sizes.push(await q('.hc-render').evaluate(el => [el.clientWidth, el.clientHeight]));
   }
   assert.deepEqual(sizes[0], sizes[2]);
+  // Include the offline room again. A longer list must scroll within the
+  // controls, keeping the last switch clear of both system insets.
+  await q('.hc-only').click();
+  await page.evaluate(() => {
+    window.test.hass.language = 'en-US';
+    window.test.sync();
+  });
+  assert.equal(await q('.hc-list .hc-row').count(), 5);
+  const last = await q('.hc-list').evaluate(list => {
+    list.scrollTop = list.scrollHeight;
+    const rect = list.querySelector('.hc-row:last-child .hc-toggle').getBoundingClientRect();
+    return {
+      scroll: list.scrollTop, visible: rect.top >= list.getBoundingClientRect().top - 1,
+      bottom: innerHeight - rect.bottom, right: innerWidth - rect.right,
+    };
+  });
+  assert.ok(last.scroll > 0 && last.visible && last.bottom >= 33 && last.right >= 83, JSON.stringify(last));
   assert.deepEqual(await calls(), []);
   assert.deepEqual(errors, []);
   await page.close();

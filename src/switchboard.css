@@ -85,9 +85,9 @@
   #hc-switchboard:lang(en) .hc-product:not(.hc-groups) .hc-rooms:has(button:nth-child(8)) button{flex-direction:column;gap:4px;padding-inline:6px;font-size:13px}
 }
 @container hc (max-width:687px) and ((min-height:421px) or (max-width:559px)) {
-  #hc-switchboard .hc-product{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-  #hc-switchboard .hc-home{--home-right:var(--side)}
-  #hc-switchboard .hc-nav{padding-bottom:0}
+  #hc-switchboard .hc-product:where(:not(.hc-groups)){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #hc-switchboard .hc-product:where(:not(.hc-groups)) .hc-home{--home-right:var(--side)}
+  #hc-switchboard .hc-product:where(:not(.hc-groups)) .hc-nav{padding-bottom:0}
 }
 @container hc (max-width:960px) or (max-height:590px) {
   #hc-switchboard .hc-home{--pad:16px}
@@ -244,7 +244,13 @@
   #hc-switchboard .hc-groups{--panel-width:234px}
 }
 @container hc ((max-width:710px) and (orientation:portrait)) or (max-width:600px){
-  #hc-switchboard .hc-groups{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(clamp(194px,30.4cqh,278px) + var(--safe-bottom))}
+  /* Fit a divider, heading and four rows. Count the bottom margin toward
+     gesture clearance so the inset doesn't shrink the floor plan twice. */
+  #hc-switchboard .hc-groups{
+    --shelf-bottom:max(9px,var(--safe-bottom));
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) calc(clamp(196px,30.4cqh - 9px,269px) + var(--shelf-bottom));
+  }
   #hc-switchboard .hc-groups .hc-home{--home-right:var(--side)}
   #hc-switchboard .hc-groups .hc-nav{padding-bottom:0}
   #hc-switchboard .hc-groups .hc-corners{bottom:1px}
@@ -270,7 +276,7 @@
   #hc-switchboard .hc-layer svg{display:none}
 }
 @container hc (max-height:525px) and (max-width:600px){
-  #hc-switchboard .hc-groups{grid-template-rows:minmax(0,1fr) calc(142px + var(--safe-bottom))}
+  #hc-switchboard .hc-groups{--shelf-bottom:max(3px,var(--safe-bottom));grid-template-rows:minmax(0,1fr) calc(139px + var(--shelf-bottom))}
 }
 @container hc (max-height:460px){
   #hc-switchboard .hc-groups .hc-rooms button{height:39px;flex-direction:row}
@@ -284,4 +290,5 @@
 @container hc (max-height:285px){
   #hc-switchboard .hc-groups{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
   #hc-switchboard .hc-groups .hc-home{--home-right:var(--side)}
+  #hc-switchboard .hc-groups .hc-nav{padding-bottom:var(--safe-bottom)}
 }

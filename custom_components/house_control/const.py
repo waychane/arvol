@@ -2,7 +2,7 @@
 
 DOMAIN = "house_control"
 NAME = "Arvol"
-VERSION = "0.7.7"
+VERSION = "0.7.8"
 SCHEMA_VERSION = "1.0"
 STORAGE_VERSION = 1
 STORAGE_KEY = "house_control.plans"

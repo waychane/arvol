@@ -90,7 +90,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 */
-import{$ as Qo,A as jt,Aa as Xi,B as Bt,C as _t,D as Wo,E as Ot,F as Te,Fa as ji,G as dt,H as z,I as wo,Ia as Fs,J as Je,Ja as Ko,K as to,L as ki,La as Yi,M as vo,N as te,Na as $i,O as rt,Oa as Zi,P as qo,Pa as Ns,Q as Xo,Qa as Qi,R as Ht,Ra as Ki,S as bo,Sa as Ji,T as jo,Ta as Be,U as Yo,Ua as tn,V as $o,Va as en,W as Pi,Wa as Mo,X as ke,Xa as eo,Y as Zo,Ya as on,Z as ct,_ as fe,a as yi,aa as Bi,b as Ke,ba as pe,c as Ei,ca as Lt,d as de,da as Li,e as xi,ea as et,f as Mi,fa as Gi,g as Ti,ga as Os,h as Vo,ha as Ii,i as Ri,ia as Pe,j as Si,ja as Di,k as _i,ka as Ui,l as Hi,la as Oi,m as Ee,ma as Fi,n as Fe,na as yo,o as Ci,oa as Ni,p as Us,pa as Vi,q as ot,qa as Eo,r as wt,ra as xo,s as L,sa as Wi,t as Ai,ta as qi,u as xe,v as ue,w as Me,x as F,y as W,z as zi}from"./shared-AESBQNDR.js";var oo={name:"CopyShader",uniforms:{tDiffuse:{value:null},opacity:{value:1}},vertexShader:`
+import{$ as Qo,A as jt,Aa as Xi,B as Bt,C as _t,D as Wo,E as Ot,F as Te,Fa as ji,G as dt,H as z,I as wo,Ia as Fs,J as Je,Ja as Ko,K as to,L as ki,La as Yi,M as vo,N as te,Na as $i,O as rt,Oa as Zi,P as qo,Pa as Ns,Q as Xo,Qa as Qi,R as Ht,Ra as Ki,S as bo,Sa as Ji,T as jo,Ta as Be,U as Yo,Ua as tn,V as $o,Va as en,W as Pi,Wa as Mo,X as ke,Xa as eo,Y as Zo,Ya as on,Z as ct,_ as fe,a as yi,aa as Bi,b as Ke,ba as pe,c as Ei,ca as Lt,d as de,da as Li,e as xi,ea as et,f as Mi,fa as Gi,g as Ti,ga as Os,h as Vo,ha as Ii,i as Ri,ia as Pe,j as Si,ja as Di,k as _i,ka as Ui,l as Hi,la as Oi,m as Ee,ma as Fi,n as Fe,na as yo,o as Ci,oa as Ni,p as Us,pa as Vi,q as ot,qa as Eo,r as wt,ra as xo,s as L,sa as Wi,t as Ai,ta as qi,u as xe,v as ue,w as Me,x as F,y as W,z as zi}from"./shared-T3C4SDI4.js";var oo={name:"CopyShader",uniforms:{tDiffuse:{value:null},opacity:{value:1}},vertexShader:`
 
 		varying vec2 vUv;
 
@@ -1015,6 +1015,8 @@ ha-card {
   border-radius:var(--ha-card-border-radius,16px);
   --rail-left:var(--safe-area-inset-left,env(safe-area-inset-left,0px));
   --rail-right:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
+  --rail-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));
+  --viewport-limit:calc(100dvh - 2px);
 }
 .board-card .rail-probe {
   position:absolute;inset:0 auto auto 0;visibility:hidden;pointer-events:none;
@@ -1023,10 +1025,12 @@ ha-card {
 .board-card #hc-switchboard {
   --left:max(0px,calc(var(--rail-left) - var(--hc-left,0px)));
   --side:max(0px,calc(var(--rail-right) - var(--hc-right,0px)));
+  /* Only reserve the part of the inset inside a viewport-height card. */
+  --safe-bottom:clamp(0px,calc(100cqh + var(--rail-bottom) - var(--viewport-limit)),var(--rail-bottom));
 }
 .board-card .layout {
   width:100%;height:clamp(570px,calc(330px + 82cqw),740px);
-  max-height:max(460px,calc(100dvh - 2px - var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))));
+  max-height:max(420px,var(--viewport-limit));
 }
 @container (min-width:688px) {
   .board-card .layout {height:clamp(560px,60cqw,740px)}
