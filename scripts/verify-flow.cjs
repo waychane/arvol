@@ -1,6 +1,7 @@
 /**
  * Offline smoke test of the built HA modules. Run after npm run build with
  * Playwright and Chromium available: node scripts/verify-flow.cjs
+ * Pass --en to run the same workflow with English as the HA user language.
  * All requests are intercepted. No HA host, account, or credentials are used.
  */
 const { chromium } = require('playwright');
@@ -9,6 +10,7 @@ const path = require('node:path');
 
 const frontend = path.resolve(__dirname, '../custom_components/house_control/frontend');
 const origin = 'https://house-control.test';
+const english = process.argv.includes('--en');
 
 function backend() {
   const proc = require('node:child_process').spawn(process.env.PYTHON || 'python3',
@@ -39,7 +41,7 @@ function backend() {
   return { call, request, close: () => proc.stdin.end() };
 }
 
-async function installFixture(states) {
+async function installFixture({states, language}) {
   await import('/house_control_static/ha-house-control.js');
   await import('/house_control_static/ha-house-control-panel.js');
   const f = window.fixture = {
@@ -48,7 +50,7 @@ async function installFixture(states) {
   };
   const fail = msg => { f.failures.push(msg); throw Error(msg); };
   const hass = {
-    user: { id: 'test', is_admin: true }, connected: true, language: 'zh-CN', states,
+    user: { id: 'test', is_admin: true }, connected: true, language, states,
     connection: { connected: true, subscribeEvents: async cb => {f.cb=cb;return ()=>{f.cb=null}} },
     async callService(domain, service, data) {
       if (domain !== 'button' || service !== 'press' || data?.entity_id !== 'button.identify') {
@@ -85,6 +87,11 @@ async function installFixture(states) {
       }
     },
   };
+  f.language = value => {
+    // HA can mutate a single object and send it to the existing element.
+    hass.language = value;
+    document.querySelector('house-control-panel, ha-house-control').hass = hass;
+  };
   f.mount = () => {
     const panel = document.createElement('house-control-panel');
     panel.hass = hass;
@@ -120,6 +127,13 @@ async function checkLightMap(page, snapshot) {
   const { root, act, pin, rename } = lightMap(page);
   await pin.waitFor();
   assert.equal(await root.locator('.pin').count(), 7);
+  const original = await root.locator('.name b').textContent();
+  for (const en of [!english, english]) {
+    await page.evaluate(value => window.fixture.language(value), en ? 'en' : 'zh-Hans');
+    assert.equal(await root.locator('#exit').getAttribute('aria-label'), en ? 'Back to bindings' : '返回设备绑定');
+    assert.equal(await root.locator('#panel h2').textContent(), en ? 'Light editor' : '灯位编辑');
+    assert.equal(await root.locator('.name b').textContent(), original);
+  }
   await snapshot('light-map');
   await act('top');
   await pin.click();
@@ -306,6 +320,11 @@ async function checkBindings(page, api, planId, snapshot) {
 
   await page.setViewportSize({width:1200, height:800});
   await page.locator('[data-tab=bindings]').click();
+  for (const en of [!english, english]) {
+    await page.evaluate(value => window.fixture.language(value), en ? 'en-US' : 'zh-CN');
+    assert.equal(await page.locator('[data-tab=edit]').textContent(), en ? 'Edit model' : '编辑模型');
+    assert.equal(await bedroom.inputValue(), 'light.master_main');
+  }
   await page.locator('#stage').click();
   assert.equal(await bedroom.inputValue(), 'light.master_main');
   await page.locator('[data-tab=edit]').click();
@@ -432,16 +451,45 @@ async function run() {
     };
     try {
       await page.exposeFunction('py', api.request);
-      await page.evaluate(installFixture, (await api.call({type:'fixture/states'})).result);
+      await page.evaluate(installFixture, {
+        states: (await api.call({type:'fixture/states'})).result,
+        language: english ? 'en-GB' : 'zh-CN',
+      });
+      assert.equal(await first('#flowHost h1').textContent(), english ? 'Create your floor plan' : '创建户型');
       await first('#flowHost [data-do=demo]').click();
-      const toggle = first('.hc-toggle:visible');
+      await first('.hc-tag:visible').waitFor();
+      assert.equal(await first('.hc-name span').textContent(), english ? 'All lights' : '全屋灯光');
+      assert.equal(await first('.hc-open span').textContent(), english ? 'Rooms' : '房间');
+      await first('.hc-list [data-id=lounge] .hc-channel').click();
+      await first('.hc-list [data-id="lounge.glow"] .hc-channel').click();
+      const toggle = first('.hc-list [data-id="lounge.glow"] .hc-toggle:visible');
       const checked = await toggle.getAttribute('aria-checked');
       await toggle.click();
       await page.waitForFunction(old => {
         const root = document.querySelector('house-control-panel').shadowRoot;
-        const button = [...root.querySelectorAll('.hc-toggle')].find(el => el.getClientRects().length);
+        const button = root.querySelector('.hc-list [data-id="lounge.glow"] .hc-toggle');
         return button && button.getAttribute('aria-checked') !== old;
       }, checked);
+      await page.evaluate(() => {
+        window.fixture.canvas = document.querySelector('house-control-panel').shadowRoot.getElementById('stage');
+      });
+      for (const en of [!english, english]) {
+        await page.evaluate(value => window.fixture.language(value), en ? 'en' : 'zh-Hans');
+        assert.equal(await first('.hc-picker').textContent(), en ? 'Lounge' : '客厅');
+        assert.equal(await first('.hc-rooms button span').textContent(), en ? 'Home' : '全屋');
+        assert.equal(await first('.hc-open span').textContent(), en ? 'Lights' : '房间灯光');
+        assert.equal(await first('.hc-edit').textContent(), en ? 'Edit floor plan' : '编辑户型');
+        assert.equal(await first('.hc-name span').textContent(), en ? 'Lounge light' : '客厅主灯');
+        assert.notEqual(await toggle.getAttribute('aria-checked'), checked);
+        assert.ok(await page.evaluate(() => window.fixture.canvas ===
+          document.querySelector('house-control-panel').shadowRoot.getElementById('stage')));
+      }
+      await first('.hc-undo:enabled').click();
+      assert.equal(await toggle.getAttribute('aria-checked'), checked);
+      await first('.hc-back').click();
+      await first('.hc-back').click();
+      assert.equal(await first('.hc-picker').textContent(), english ? 'Southlight' : '南窗');
+      await snapshot('demo');
       assert.deepEqual(await page.evaluate(() => window.fixture.calls.filter(t =>
         !['house_control/plans/list', 'house_control/ha_context', 'lovelace/dashboards/list', 'lovelace/config'].includes(t)
       )), []);
@@ -455,12 +503,17 @@ async function run() {
       const planId = await page.evaluate(() => window.fixture.draft.id);
       assert.ok(planId && planId !== 'southlight');
       assert.equal(await page.evaluate(() => window.fixture.draft.floors[0].rooms.length), 8);
+      assert.equal(await first('.pg-steps h1').textContent(), english ? 'Setup' : '配置进度');
       await snapshot('guide');
       await step('review');
       await step('white');
       await step('top');
       assert.equal(await first('[data-step=white]').getAttribute('aria-pressed'), 'true');
       await page.setViewportSize({width: 360, height: 640});
+      const reviewTools = await page.locator('.pg-zoom button').evaluateAll(btns =>
+        btns.map(b => b.getBoundingClientRect().top));
+      assert.equal(reviewTools.length, 3);
+      assert.ok(Math.max(...reviewTools) - Math.min(...reviewTools) < 1, 'Review zoom tools wrapped');
       await snapshot('mobile-review');
       await step('confirm');
       await page.setViewportSize({width: 1280, height: 900});
@@ -475,6 +528,7 @@ async function run() {
       assert.equal(await first('#planTarget').inputValue(), planId);
       assert.deepEqual(await page.locator('#themeTarget option').evaluateAll(opts => opts.map(o => o.value).sort()), ['natural', 'night']);
       await first('#dashCard canvas').waitFor();
+      assert.equal(await first('#dashCard .hc-rooms button span').textContent(), english ? 'Home' : '全屋');
       await snapshot('dashboard');
       await first('#saveCard').click();
       await first('#saveCard').waitFor({ state: 'hidden' });

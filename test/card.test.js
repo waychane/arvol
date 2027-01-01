@@ -125,14 +125,15 @@ test('the editor ignores late responses, retains plans on failure and retries on
 // Keep the production view model and service path. Substitute just the visual
 // surface and renderer, so a test never touches WebGL or a real HA instance.
 function mountBoard(c) {
-  c.chinese = false;
-  c.tr = (_, en) => en;
+  c.chinese = c.useChinese();
+  c.tr = (zh, en) => c.chinese ? zh : en;
   c.level = c.plan.model.levels[0].id;
   c.selectedRoom = null;
   c.tiles = new Map(c.plan.model.lights.filter(l => c.plan.demo || c.plan.links.has(l.id))
     .map(lamp => [lamp.id, { lamp }]));
   c.board = {
     update(state) { this.state = state; },
+    setLanguage(chinese) { this.chinese = chinese; },
     selectLight(id) { this.selected = id; },
     destroy() {},
   };
@@ -140,6 +141,87 @@ function mountBoard(c) {
   c.sync();
   return c.board;
 }
+
+test('Southlight follows a late or mutated HA locale without resetting room, selection or brightness', async () => {
+  const c = new Card();
+  c._startBoard = () => mountBoard(c);
+  c.setConfig(Card.getStubConfig());
+  c.isConnected = true;
+  c.connectedCallback();
+  const { board, store } = c;
+  c.selectRoom('lounge');
+  c._pickLight('lounge.glow');
+  await c.send('lounge.glow', 39);
+  const hass = { locale: { language: 'zh-CN' }, states: {} };
+  c.hass = hass;
+  assert.equal(board.state.title, '南窗');
+  assert.equal(board.state.lights[0].name, '客厅主灯');
+  const lounge = board.state.groups.rooms.find(r => r.id === 'lounge');
+  assert.equal(lounge.name, '客厅');
+  assert.equal(lounge.lights[0].name, '客厅主灯');
+  assert.equal(board.state.lights[0].percent, 39);
+  assert.equal(board.state.status, '1 盏灯亮着');
+  assert.equal(board.chinese, true);
+  hass.language = 'en-GB';
+  c.hass = hass;
+  assert.equal(c.board, board);
+  assert.equal(c.store, store);
+  assert.equal(board.chinese, false);
+  assert.equal(board.state.roomId, 'lounge');
+  assert.equal(board.selected, 'lounge.glow');
+  assert.equal(board.state.title, 'Southlight');
+  assert.equal(board.state.lights[0].name, 'Lounge light');
+  assert.equal(board.state.lights[0].percent, 39);
+  assert.equal(board.state.status, '1 light on');
+  c.disconnectedCallback();
+});
+
+test('card language overrides are per card and clearing an override resumes HA without a reload', async () => {
+  const { c, hass, requests, subscriptions, commands } = setup();
+  const { default: plan } = await import('../examples/plans/southlight.json', { with: { type: 'json' } });
+  c.sync = Card.prototype.sync;
+  c.start = () => mountBoard(c);
+  c.setConfig({ plan_id: 'one', language: 'zh-Hans' });
+  assert.equal(requests.length, 1);
+  requests[0].resolve({ plan, source: 'published', bindings: { 'lounge.glow': 'light.shared' } });
+  await settle();
+  const { board, store } = c;
+  assert.equal(board.state.status, '未开灯');
+  c.setConfig({ plan_id: 'one' });
+  assert.equal(board.state.status, 'No lights on');
+  assert.equal(board.state.title, plan.name);
+  assert.equal(board.state.lights[0].name, plan.floors[0].deviceAnchors[0].name);
+  c.setConfig({ plan_id: 'one', language: 'en-US' });
+  hass.language = 'zh';
+  c.hass = hass;
+  assert.equal(board.state.status, 'No lights on');
+  assert.equal(c.store, store);
+  assert.equal(c.board, board);
+  assert.equal(requests.length, 1);
+  assert.equal(subscriptions.length, 1);
+  assert.equal(commands.length, 0);
+  c.disconnectedCallback();
+});
+
+test('editor detects in-place HA language changes and honors a configured regional override', () => {
+  const editor = new Editor();
+  const labels = [];
+  editor._render = () => {
+    editor.shadowRoot.childElementCount = 1;
+    editor._renderedChinese = editor._zh();
+    labels.push(editor._tr('户型', 'Plan'));
+  };
+  editor._renderPlans = () => {};
+  const hass = { locale: { language: 'zh-CN' } };
+  editor.hass = hass;
+  hass.locale.language = 'en';
+  editor.hass = hass;
+  editor.setConfig({ language: 'zh-Hans' });
+  hass.language = 'en-AU';
+  editor.hass = hass;
+  editor.setConfig({});
+  assert.deepEqual(labels, ['户型', 'Plan', '户型', 'Plan']);
+});
 
 test('v1 dial selects shared lights without toggling, waits for HA, and locks aliases while busy', async () => {
   const { default: plan } = await import('../examples/plans/apt_100m2.json', { with: { type: 'json' } });
@@ -157,7 +239,11 @@ test('v1 dial selects shared lights without toggling, waits for HA, and locks al
   assert.equal(board.state.lights[1].dimmable, false);
   assert.equal(board.state.status, '1 light on');
   c._pickLight('master.ceiling');
-  assert.equal(board.selected, 'living.ceiling');
+  assert.equal(board.selected, 'master.ceiling');
+  assert.equal(board.state.roomId, 'master_bedroom');
+  assert.equal(board.state.groups.lights.length, 2);
+  const prompt = await c._groupAction({ roomId: 'master_bedroom', action: 'off' });
+  assert.equal(prompt.sharedRooms.length, 1);
   assert.equal(commands.length, 0);
   const pending = c.send('living.ceiling', 29);
   c.selectRoom('master_bedroom');
@@ -175,6 +261,8 @@ test('v1 dial selects shared lights without toggling, waits for HA, and locks al
   c.selectRoom(null);
   c._refreshing = true;
   c._refreshControls();
+  assert.equal(board.state.groups.busy, true);
+  await c._groupAction({ action: 'off' });
   assert.ok(board.state.lights.every(l => l.busy));
   await c.send('living.ceiling');
   assert.equal(commands.length, 1);

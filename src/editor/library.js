@@ -315,7 +315,7 @@ function renderLibrary(host, root, mode) {
       const plan = fav?.hasPublished ? fav : [...plans.values()].find(p => p.hasPublished);
       if (plan) host._flow('dashboard',plan.id);
       else host._openModal(`<div class="modal-head"><h2>${tr('仪表板','Dashboards')}</h2>
-        <button class="btn" data-modal-close aria-label="Close">✕</button></div>
+        <button class="btn" data-modal-close aria-label="${tr('关闭','Close')}">✕</button></div>
         <div class="modal-body">${tr('发布户型后，就能预览卡片并把它添加到仪表板。','Publish your first plan to preview it here and add it to a dashboard.')}</div>
         <div class="modal-foot"><a class="btn" href="/lovelace">${tr('打开仪表板','Open dashboard')}</a>
         <button class="btn primary" data-modal-close>${tr('返回工作台','Back to Studio')}</button></div>`);

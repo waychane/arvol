@@ -10,6 +10,7 @@
  *  - Live validation & auto-repair
  */
 
+import { isChinese } from '../locale.js';
 import { applyOperations } from '../model/operations.js';
 import { repairFloorPlan } from '../model/repair.js';
 import { validateFloorPlan } from '../model/validation.js';
@@ -153,14 +154,14 @@ export class CorrectionController {
 
 // Both editors accept arbitrary metric values, including non-grid measurements.
 // Reject blank/invalid fields instead of serializing NaN to null in the draft.
-export function applyFurnitureInputs(controller, id, root) {
+export function applyFurnitureInputs(controller, id, root, chinese = isChinese()) {
   const values = {};
   for (const key of ['fx', 'fz', 'fw', 'fd', 'fh', 'frot']) {
     const input = root.querySelector('#' + key);
     const n = input.valueAsNumber;
     if (!Number.isFinite(n) || (['fw', 'fd', 'fh'].includes(key) && n <= 0)) {
       input.focus();
-      input.setCustomValidity('请输入有效数值，尺寸须大于 0 / Enter a number and use positive dimensions.');
+      input.setCustomValidity(chinese ? '请输入有效数值，尺寸须大于 0。' : 'Enter a number. Dimensions must be greater than zero.');
       input.reportValidity();
       input.setCustomValidity('');
       return;

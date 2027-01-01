@@ -170,9 +170,9 @@ class CreatePlanTool(llm.Tool):
     parameters = vol.Schema(
         {
             vol.Required("plan_id", description="Unique slug id (e.g. my_home)"): str,
-            vol.Required("name", description="Display name (e.g. 我的家)"): str,
+            vol.Required("name", description="Display name (e.g. My home)"): str,
             vol.Optional("height", default=2.8): float,
-            vol.Optional("floor_name", default="一层"): str,
+            vol.Optional("floor_name", description="First floor label in the user's language"): str,
             vol.Optional("theme", default="natural"): str,
         }
     )
@@ -187,7 +187,8 @@ class CreatePlanTool(llm.Tool):
                 args["plan_id"],
                 args["name"],
                 height=float(args.get("height", 2.8)),
-                floor_name=str(args.get("floor_name", "一层")),
+                floor_name=args.get("floor_name"),
+                language=getattr(llm_context, "language", None),
                 theme=str(args.get("theme", "natural")),
             )
             return _result({"ok": True, "plan_id": args["plan_id"], "revision": created["revision"], "plan": created["plan"]})

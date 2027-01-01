@@ -6,6 +6,7 @@
  */
 
 import { SAMPLE_ID } from '../southlight.js';
+import { haLanguage, isChinese } from '../locale.js';
 
 const SAMPLE_OPTION = 'sample:' + SAMPLE_ID;
 
@@ -26,6 +27,7 @@ const EDITOR_CSS = `
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .row.inline {
   flex-direction: row;
@@ -96,6 +98,7 @@ button.ghost:hover {
 .check input {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
   accent-color: var(--primary-color, #03a9f4);
 }
 .studio-banner {
@@ -143,7 +146,6 @@ export class HouseControlCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
-    const prevLang = this._hass?.language;
     const reconnect = this._hass?.connection !== hass?.connection || !this._online;
     this._hass = hass;
     this._online = !!hass?.callWS && hass.connected !== false && hass.connection?.connected !== false;
@@ -155,13 +157,13 @@ export class HouseControlCardEditor extends HTMLElement {
     } else if (reconnect) {
       this._fetchPlans();
     }
-    if (!this.shadowRoot.childElementCount || prevLang !== hass?.language) {
-      this._render();
-    }
+    // HA may reuse the same object when its language changes. Compare with
+    // what was rendered, keeping the user's uncommitted title intact.
+    if (!this.shadowRoot.childElementCount || this._renderedChinese !== this._zh()) this._render(true);
   }
 
   _zh() {
-    return /^zh/i.test(this._config?.language || this._hass?.language || navigator.language);
+    return isChinese(haLanguage(this._hass, this._config.language));
   }
 
   _tr(zh, en) {
@@ -196,6 +198,7 @@ export class HouseControlCardEditor extends HTMLElement {
     if (!next.low_quality) delete next.low_quality;
     if (!next.show_draft) delete next.show_draft;
     this._config = next;
+    if ('language' in patch && this._renderedChinese !== this._zh()) this._render(true);
     if ('plan_id' in patch || 'show_draft' in patch) this._renderPlans();
     this.dispatchEvent(new CustomEvent('config-changed', {
       detail: { config: next },
@@ -204,14 +207,17 @@ export class HouseControlCardEditor extends HTMLElement {
     }));
   }
 
-  _render() {
+  _render(keepTitle = false) {
     const cfg = this._config || {};
-
     const root = this.shadowRoot;
+    const previousTitle = keepTitle && root.querySelector('#hc-title');
+    const editing = previousTitle && root.activeElement === previousTitle;
+    this._renderedChinese = this._zh();
+    this.lang = this._renderedChinese ? 'zh-Hans' : 'en';
     root.innerHTML = `<style>${EDITOR_CSS}</style>
       <div class="form">
         <div class="row">
-          <label for="hc-plan">${this._tr('3D 户型', '3D Floor Plan')}</label>
+          <label for="hc-plan">${this._tr('3D 户型', '3D floor plan')}</label>
           <div class="plan-bar">
             <select id="hc-plan"></select>
             <button class="ghost" type="button" id="hc-refresh">${this._tr('刷新', 'Refresh')}</button>
@@ -220,33 +226,33 @@ export class HouseControlCardEditor extends HTMLElement {
         </div>
 
         <div class="row">
-          <label for="hc-title">${this._tr('卡片标题（可选）', 'Card Title (optional)')}</label>
-          <input id="hc-title" type="text" placeholder="${this._tr('默认使用户型名称', 'Defaults to plan name')}">
+          <label for="hc-title">${this._tr('卡片标题（可选）', 'Card title (optional)')}</label>
+          <input id="hc-title" type="text" placeholder="${this._tr('默认使用户型名称', 'Use the floor plan name')}">
         </div>
 
         <div class="grid">
           <div class="row">
-            <label for="hc-theme">${this._tr('外观', 'Visual Theme')}</label>
+            <label for="hc-theme">${this._tr('外观', 'Theme')}</label>
             <select id="hc-theme">
-              <option value="">${this._tr('跟随户型设置', 'Follow plan default')}</option>
+              <option value="">${this._tr('跟随户型设置', 'Use plan theme')}</option>
               <option value="natural">${this._tr('自然', 'Natural')}</option>
               <option value="night">${this._tr('夜间', 'Night')}</option>
             </select>
           </div>
 
           <div class="row">
-            <label for="hc-view">${this._tr('默认视角', 'Default View')}</label>
+            <label for="hc-view">${this._tr('默认视角', 'Default view')}</label>
             <select id="hc-view">
-              <option value="isometric">${this._tr('3D', '3D Isometric')}</option>
-              <option value="top">${this._tr('俯视', '2D Top View')}</option>
+              <option value="isometric">3D</option>
+              <option value="top">${this._tr('俯视', 'Top view')}</option>
             </select>
           </div>
 
           <div class="row">
             <label for="hc-lang">${this._tr('界面语言', 'Language')}</label>
             <select id="hc-lang">
-              <option value="">${this._tr('跟随 Home Assistant', 'Auto (follow HA)')}</option>
-              <option value="zh-Hans">简体中文</option>
+              <option value="">${this._tr('跟随 Home Assistant', 'Follow Home Assistant')}</option>
+              <option value="zh-Hans">${this._tr('简体中文', 'Simplified Chinese')}</option>
               <option value="en">English</option>
             </select>
           </div>
@@ -254,7 +260,7 @@ export class HouseControlCardEditor extends HTMLElement {
           <div class="row" style="justify-content: flex-end;">
             <label class="check">
               <input id="hc-lowq" type="checkbox">
-              <span>${this._tr('降低画质以节省电量', 'Low-quality power saver')}</span>
+              <span>${this._tr('降低画质以节省电量', 'Reduce graphics quality to save power')}</span>
             </label>
             <label class="check">
               <input id="hc-draft" type="checkbox">
@@ -264,7 +270,7 @@ export class HouseControlCardEditor extends HTMLElement {
         </div>
 
         <div class="studio-banner">
-          <span>${this._tr('在工作台里可以创建户型、调整家具位置和绑定灯光。', 'Create plans, model with AI, tweak furniture, or bind lights in the sidebar Studio.')}</span>
+          <span>${this._tr('在工作台里可以创建户型、调整家具位置和绑定灯光。', 'Create floor plans, move furniture and link lights in Studio.')}</span>
           <a href="/house-control">${this._tr('打开 3D 工作台 →', 'Open 3D Studio →')}</a>
         </div>
       </div>`;
@@ -278,10 +284,14 @@ export class HouseControlCardEditor extends HTMLElement {
     const lowqEl = root.querySelector('#hc-lowq');
     const draftEl = root.querySelector('#hc-draft');
 
-    titleEl.value = cfg.title || '';
+    titleEl.value = previousTitle ? previousTitle.value : cfg.title || '';
+    if (editing) {
+      titleEl.focus({ preventScroll: true });
+      titleEl.setSelectionRange(previousTitle.selectionStart, previousTitle.selectionEnd);
+    }
     themeEl.value = cfg.theme === 'architectural' ? 'natural' : cfg.theme || '';
     viewEl.value = cfg.view_mode || 'isometric';
-    langEl.value = cfg.language || '';
+    langEl.value = cfg.language ? this._tr('zh-Hans', 'en') : '';
     lowqEl.checked = Boolean(cfg.low_quality);
     draftEl.checked = cfg.show_draft === true;
 
@@ -323,7 +333,7 @@ export class HouseControlCardEditor extends HTMLElement {
     if (this._config.plan || hasBindings || (!preview && !selectedPlanId)) planSel.add(new Option(fallback, ''));
     for (const p of plans) {
       const badge = p.hasPublished
-        ? (p.hasDraft ? this._tr('（有未发布的修改）', ' (published + draft)') : this._tr('（已发布）', ' (published)'))
+        ? (p.hasDraft ? this._tr('（有未发布的修改）', ' (unpublished changes)') : this._tr('（已发布）', ' (published)'))
         : this._tr('（仅草稿）', ' (draft only)');
       planSel.add(new Option(`${p.name || p.id} — ${p.id}${badge}`, p.id));
     }
@@ -344,11 +354,11 @@ export class HouseControlCardEditor extends HTMLElement {
     } else if (preview) {
       planHint.textContent = this._tr('示例里的灯只用于演示。要控制家里的灯，请选择已绑定灯光的户型。', 'Sample lights are simulated locally. Select a saved plan to control linked devices.');
     } else if (selected?.hasDraft && !selected.hasPublished && this._config.show_draft !== true) {
-      planHint.textContent = this._tr('这个户型还没发布。请先发布，或勾选「优先显示未发布草稿」。', 'This plan has only a draft. Publish it or enable draft preview below.');
+      planHint.textContent = this._tr('这个户型还没发布。请先发布，或勾选「优先显示未发布草稿」。', 'This floor plan is still a draft. Publish it or select “Show unpublished draft” below.');
     } else if (!plans.length) {
       planHint.textContent = this._tr('还没有户型。打开侧边栏的 Arvol 工作台，用 AI 创建或从文件导入。', 'No saved plans yet. Open Arvol in the sidebar to create one with AI or import a plan.');
     } else {
-      planHint.textContent = this._tr(`共 ${plans.length} 个户型。发布户型或更改灯光绑定后，卡片会自动更新。`, `${plans.length} saved plan(s) found. Cards auto-refresh live on publish or binding updates.`);
+      planHint.textContent = this._tr(`共 ${plans.length} 个户型。发布户型或更改灯光绑定后，卡片会自动更新。`, `${plans.length} saved ${plans.length === 1 ? 'plan' : 'plans'}. The card updates when you publish a plan or change its linked lights.`);
     }
   }
 }

@@ -393,7 +393,10 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
           points.push({ id: fixture.anchor.id, x: (1 + tmpV.x) / 2, y: (1 - tmpV.y) / 2 });
         }
       }
-      onProject(points, rig.az);
+      // Room badges follow the same frame and active storey as the lamp pins.
+      const rooms = (activeFloor()?.rooms || []).map(({ id, centroid: [x, z] }) =>
+        ({ id, ...project(x, 1.24, z) }));
+      onProject(points, rig.az, rooms);
     }
   }
 

@@ -1,15 +1,17 @@
 import { makeStore, visibleLamps } from './lighting.js';
+import { createRoomControls } from './room-controls.js';
 
 // Device keys are host-owned strings. A device snapshot describes confirmed
 // state only. A missing device must never appear on or accept a command.
 export const unavailableLight = Object.freeze({
-  available: false, on: false, brightness: 1, dimmable: false, temp: 3000, color: null,
+  available: false, on: false, brightness: 1, brightnessKnown: false, dimmable: false, temp: 3000, color: null,
 });
 
 function snapshot(state) {
   if (state?.available !== true || typeof state.on !== 'boolean') return unavailableLight;
   return {
     available: true, on: state.on, dimmable: state.dimmable === true,
+    brightnessKnown: state.brightnessKnown !== false && Number.isFinite(state.brightness) && state.brightness > 0,
     brightness: Number.isFinite(state.brightness) ? Math.max(0, Math.min(1, state.brightness)) : 1,
     temp: Number.isFinite(state.temp) && state.temp > 0 ? state.temp : 3000,
     color: typeof state.color === 'string' && /^#[0-9a-f]{6}$/i.test(state.color) ? state.color : null,
@@ -53,12 +55,24 @@ export function createLightController(plan, adapter, onChange = () => {}) {
     }
   }
   const lighting = { model, demo, links };
-  const isBusy = id => pending.has(links.get(id));
+  const isBusy = id => pending.has(demo ? id : links.get(id));
+  const roomControls = createRoomControls({
+    model, demo, links, pending, control, onChange, disposed: () => disposed,
+    read(id, key) {
+      if (!demo && refresh(key) && !roomControls.busy && !disposed) onChange();
+      return { ...store.state.lights[id] };
+    },
+    write(key, action) {
+      if (demo) store.update(key, action);
+      else return adapter.write(key, action);
+    },
+  });
 
   function refresh(key) {
     const ids = aliases.get(key);
     if (!ids) return false;
     const next = snapshot(adapter.read(key));
+    roomControls.observe(key, next);
     let changed = false;
     for (const id of ids) {
       const current = store.state.lights[id];
@@ -80,9 +94,10 @@ export function createLightController(plan, adapter, onChange = () => {}) {
   }
 
   async function send(id, percent) {
-    if (disposed) return false;
+    if (disposed || roomControls.busy) return false;
     if (demo) {
       if (!lightAction(store.state.lights[id], percent)) return false;
+      roomControls.clear();
       store.simulate(id, percent);
       onChange();
       return true;
@@ -91,6 +106,7 @@ export function createLightController(plan, adapter, onChange = () => {}) {
     if (!key || pending.has(key)) return false;
     const action = lightAction(adapter.read(key), percent);
     if (!action) return false;
+    roomControls.clear();
     pending.add(key);
     try {
       onChange();
@@ -103,21 +119,24 @@ export function createLightController(plan, adapter, onChange = () => {}) {
     }
   }
 
+  function control({ id, name }, locked) {
+    const state = store.state.lights[id];
+    return {
+      id, name: name || id, on: state.on,
+      percent: state.on ? Math.max(1, Math.round(state.brightness * 100)) : 0,
+      available: !disposed && state.available, dimmable: state.dimmable,
+      busy: locked || isBusy(id),
+    };
+  }
+
   function controls(floor, room, locked = false) {
-    return visibleLamps(lighting, floor, room).map(({ id, name }) => {
-      const state = store.state.lights[id];
-      return {
-        id, name: name || id, on: state.on,
-        percent: state.on ? Math.max(1, Math.round(state.brightness * 100)) : 0,
-        available: !disposed && state.available, dimmable: state.dimmable,
-        busy: locked || isBusy(id),
-      };
-    });
+    return visibleLamps(lighting, floor, room).map(lamp => control(lamp, locked));
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
+    roomControls.clear();
     pending.clear();
     unsubscribe?.();
   }
@@ -126,5 +145,6 @@ export function createLightController(plan, adapter, onChange = () => {}) {
     for (const key of aliases.keys()) refresh(key);
     unsubscribe = adapter.subscribe?.(sync);
   }
-  return { store, sync, send, controls, isBusy, dispose };
+  const { groups, groupAction } = roomControls;
+  return { store, sync, send, controls, groups, groupAction, isBusy, dispose };
 }

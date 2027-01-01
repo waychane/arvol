@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Arvol 南窗预览</title>
+<title>Arvol</title>
 <style>
   body {margin:0;background:#e3e5e2;color:#4d534e;font:13px/1.5 system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
   main {width:min(1140px,96vw);padding:20px 0}
@@ -25,8 +25,9 @@
 <script src="./dist/ha-house-control.js"></script>
 <script>
 {
-  const classic = new URLSearchParams(location.search).get('classic') === '1';
-  const zh = /^zh/i.test(navigator.language);
+  const params = new URLSearchParams(location.search);
+  const classic = params.get('classic') === '1';
+  const zh = /^zh(?:[-_]|$)/i.test(params.get('lang') || navigator.language);
   const tr = (cn, en) => zh ? cn : en;
   document.documentElement.lang = zh ? 'zh-Hans' : 'en';
   document.body.classList.toggle('classic', classic);
@@ -37,9 +38,11 @@
     : tr('在这套 72 m² 的示例户型中，点按灯位，再转动旋钮模拟调光。', 'Select a light in this 72 m² demo and use the dial to simulate dimming.');
   const swap = document.getElementById('swap');
   swap.textContent = classic ? tr('南窗', 'Southlight') : tr('经典公寓', 'Classic Studio');
-  swap.href = classic ? '?classic=0' : '?classic=1';
+  params.set('classic', classic ? '0' : '1');
+  swap.href = '?' + params.toString();
   const card = document.querySelector('ha-house-control');
-  card.setConfig(classic ? {} : card.constructor.getStubConfig());
+  const config = classic ? {} : card.constructor.getStubConfig();
+  card.setConfig({ ...config, language: zh ? 'zh' : 'en' });
 }
 </script>
 </body>

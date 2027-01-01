@@ -128,7 +128,7 @@ export function validateFloorPlan(plan) {
     }
     checkUniqueId(f.id, `${fPath}.id`, 'Floor');
     if (typeof f.name !== 'string' || !f.name.trim()) {
-      err('MISSING_NAME', `${fPath}.name`, `Floor "${f.id}" is missing a name.`, 'Set a human-readable floor name (e.g. "一层" or "Ground Floor").', f.id);
+      err('MISSING_NAME', `${fPath}.name`, `Floor "${f.id}" is missing a name.`, 'Enter a floor name, such as "Ground floor".', f.id);
     }
     if (!Number.isFinite(f.height) || f.height < SECURITY_LIMITS.minWallHeight || f.height > SECURITY_LIMITS.maxWallHeight) {
       err('INVALID_FLOOR_HEIGHT', `${fPath}.height`, `Floor "${f.id}" height (${f.height}m) is outside valid range [${SECURITY_LIMITS.minWallHeight}, ${SECURITY_LIMITS.maxWallHeight}]m.`, 'Set a realistic ceiling height in meters (typically 2.6–3.2m).', f.id);
@@ -163,7 +163,7 @@ export function validateFloorPlan(plan) {
       }
       if (checkUniqueId(r.id, `${rPath}.id`, 'Room')) floorRoomIds.add(r.id);
       if (typeof r.name !== 'string' || !r.name.trim()) {
-        err('MISSING_NAME', `${rPath}.name`, `Room "${r.id}" is missing a name.`, 'Set a room name (e.g. "客厅" or "Living Room").', r.id);
+        err('MISSING_NAME', `${rPath}.name`, `Room "${r.id}" is missing a name.`, 'Enter a room name, such as "Living room".', r.id);
       }
       if (r.type != null && !ROOM_TYPES.includes(r.type)) {
         warn('UNKNOWN_ROOM_TYPE', `${rPath}.type`, `Room "${r.id}" has unrecognized type "${r.type}".`, `Use one of: ${ROOM_TYPES.join(', ')}.`, r.id);

@@ -14,9 +14,11 @@
   <a href="#install">Install</a> &ensp; <a href="docs/GUIDE.md">Guide</a> &ensp; <a href="https://github.com/waychane/arvol/releases/latest">Releases</a>
 </p>
 
-![Southlight on desktop and phone. Three lights are on and the lounge light is set to 68%.](docs/screenshots/readme/cards-en.png)
+![Southlight with whole-home and room controls on desktop and phone.](docs/screenshots/readme/cards-en.png)
 
-Select a light on the plan, then tap the power button or turn the brightness dial. Choose a room along the bottom to see just its lights.
+Choose **Home**, a room or a single light on the plan. Switch the lights on or off together, or turn the dial to adjust only the dimmable lights that are already on.
+
+Arvol follows your Home Assistant language for English and Chinese. Room and device names stay as you entered them.
 
 Open **Arvol** in the Home Assistant sidebar to build your model and link lights in **Arvol Studio**. Add the **dashboard card** for everyday use on a phone, tablet or desktop.
 

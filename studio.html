@@ -1,38 +1,61 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Arvol Studio 3D 户型预览</title>
+  <title data-zh="Arvol 工作台">Arvol Studio</title>
   <link rel="stylesheet" href="./src/editor/studio.css">
+  <style>
+    #inspector :is(.grid-2, .grid-3) label { min-width: 0 }
+    #inspector :is(.grid-2, .grid-3) input { width: 100% }
+    .pill-group { max-width: 100% }
+    @media (max-width: 1180px) {
+      /* Wrapped controls need their own space above the model. */
+      .viewport { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) }
+      .topbar, .room-bar { position: static; margin: 8px; justify-content: center; gap: 4px }
+      canvas#stage, .fallback { grid-area: 2 / 1; min-height: 0 }
+      .fallback { position: static; z-index: 1; padding: 0 12px; overflow: auto }
+      .fallback h2 { font-size: 16px }
+    }
+    @media (max-width: 540px) {
+      .topbar .pill-group:first-child { flex: 1; min-width: 0 }
+      .topbar .brand { display: none }
+      .topbar .btn { padding-inline: 5px }
+      #sampleSelect { flex: 1; max-width: none }
+    }
+    @media (max-height: 520px) and (max-width: 860px) {
+      .topbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; pointer-events: auto }
+      .topbar .pill-group, .topbar .pill-group:first-child { flex: none }
+    }
+  </style>
 </head>
 <body data-theme="natural">
   <div class="app">
     <main class="viewport">
       <div class="topbar">
         <div class="pill-group">
-          <div class="brand">Arvol <small>Studio</small></div>
-          <select class="ctrl" id="sampleSelect" aria-label="示例户型 Sample"></select>
-          <select class="ctrl" id="floorSelect" aria-label="楼层 Floor" hidden></select>
+          <div class="brand">Arvol <small data-zh="工作台">Studio</small></div>
+          <select class="ctrl" id="sampleSelect" aria-label="Sample plan" data-zh-label="示例户型"></select>
+          <select class="ctrl" id="floorSelect" aria-label="Floor" data-zh-label="楼层" hidden></select>
         </div>
         <div class="pill-group">
-          <button class="btn active" id="viewIsoBtn" type="button">3D 斜俯视</button>
-          <button class="btn" id="viewTopBtn" type="button">俯视图</button>
-          <button class="btn" id="resetCamBtn" type="button">重置视角</button>
+          <button class="btn active" id="viewIsoBtn" type="button" aria-label="3D view" data-zh-label="立体视图">3D</button>
+          <button class="btn" id="viewTopBtn" type="button" data-zh="俯视" aria-label="Top view" data-zh-label="俯视图">Top</button>
+          <button class="btn" id="resetCamBtn" type="button" data-zh="重置视角" aria-label="Reset view" data-zh-label="重置视角">Reset</button>
         </div>
         <div class="pill-group">
-          <button class="btn active" data-theme-btn="natural" type="button">自然原木</button>
-          <button class="btn" data-theme-btn="architectural" type="button">纯白模型</button>
-          <button class="btn" data-theme-btn="night" type="button">夜间模式</button>
-          <button class="btn" id="lowQBtn" type="button" title="低画质省电模式">省电</button>
+          <button class="btn active" data-theme-btn="natural" type="button" data-zh="自然">Natural</button>
+          <button class="btn" data-theme-btn="architectural" type="button" data-zh="白模">White model</button>
+          <button class="btn" data-theme-btn="night" type="button" data-zh="夜间">Night</button>
+          <button class="btn" id="lowQBtn" type="button" data-zh="省电" title="Reduce rendering quality to save power" data-zh-title="降低画质以节省电量">Low power</button>
         </div>
       </div>
 
-      <canvas id="stage" aria-label="3D 户型预览"></canvas>
+      <canvas id="stage" aria-label="3D floor plan" data-zh-label="三维户型图"></canvas>
       <div class="fallback" id="webglFallback" hidden>
         <div>
-          <h2>WebGL 2 不可用 / WebGL 2 unavailable</h2>
-          <p>请检查浏览器的 WebGL 2 硬件加速设置。右侧校验与数据导出仍可正常使用。</p>
+          <h2 data-zh="无法使用 WebGL 2">WebGL 2 is unavailable</h2>
+          <p data-zh="请检查浏览器的硬件加速设置。你仍可检查和导出户型。">Check your browser’s hardware acceleration settings. You can still validate and export your plan.</p>
         </div>
       </div>
 
@@ -43,12 +66,12 @@
 
     <aside class="sidebar">
       <section class="card">
-        <h3>模型概览 Summary</h3>
+        <h3 data-zh="户型概览">Plan overview</h3>
         <div class="stats" id="statsPanel"></div>
         <div class="row">
-          <button class="btn" id="undoBtn" type="button">撤销 Undo</button>
-          <button class="btn" id="redoBtn" type="button">重做 Redo</button>
-          <button class="btn" id="repairBtn" type="button">自动修复</button>
+          <button class="btn" id="undoBtn" type="button" data-zh="撤销">Undo</button>
+          <button class="btn" id="redoBtn" type="button" data-zh="重做">Redo</button>
+          <button class="btn" id="repairBtn" type="button" data-zh="自动修复">Auto-repair</button>
         </div>
       </section>
 
@@ -57,11 +80,11 @@
       <section class="card" id="validationPanel"></section>
 
       <section class="card">
-        <h3>导入与导出 Import / Export</h3>
+        <h3 data-zh="导入与导出">Import and export</h3>
         <div class="row">
-          <button class="btn" id="importBtn" type="button">导入 JSON/YAML</button>
-          <button class="btn" id="exportJsonBtn" type="button">导出 JSON</button>
-          <button class="btn" id="exportYamlBtn" type="button">导出 YAML</button>
+          <button class="btn" id="importBtn" type="button" data-zh="导入 JSON 或 YAML">Import JSON or YAML</button>
+          <button class="btn" id="exportJsonBtn" type="button" data-zh="导出 JSON">Export JSON</button>
+          <button class="btn" id="exportYamlBtn" type="button" data-zh="导出 YAML">Export YAML</button>
           <input type="file" id="fileInput" accept=".json,.yaml,.yml" hidden>
         </div>
       </section>

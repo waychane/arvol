@@ -47,10 +47,11 @@ test('End-to-End MCP workflow over real stdio transport: create -> rooms -> open
     // 2. Create plan draft
     const created = parseToolJson(await client.callTool({
       name: 'create_plan',
-      arguments: { planId: 'e2e_home', name: 'E2E Nordic Home', height: 2.8, theme: 'natural' },
+      arguments: { planId: 'e2e_home', name: 'E2E Nordic Home', height: 2.8, theme: 'natural', language: 'en-US' },
     }));
     assert.equal(created.ok, true);
     assert.equal(created.source, 'draft');
+    assert.equal(created.plan.floors[0].name, 'Main floor');
 
     // 3. Add rooms in batch transaction
     const addedRooms = parseToolJson(await client.callTool({

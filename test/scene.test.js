@@ -75,15 +75,19 @@ test('editing uses local light height on the active floor throughout camera and 
     rooms: [{ ...home.floors[0].rooms[0], id: 'study' }],
     deviceAnchors: [light],
   });
-  let points;
+  let points, badges;
   const { canvas, scene, toggles } = setup(t, {
-    floorId: 'upper', editable: false, viewMode: 'isometric', onProject(list) { points = list; },
+    floorId: 'upper', editable: false, viewMode: 'isometric', onProject(list, angle, rooms) { points = list; badges = rooms; },
   }, home);
 
   function check() {
     assert.equal(scene.floorId, 'upper');
     assert.equal(points.length, 1);
     assert.equal(points[0].id, light.id);
+    assert.equal(badges.length, 1);
+    assert.equal(badges[0].id, 'study');
+    const center = scene.project(3, 1.24, 3);
+    assert.ok(Math.hypot(badges[0].x - center.x, badges[0].y - center.y) < 1e-8);
     const [x, z] = light.position;
     const projected = scene.project(x, light.elevation, z);
     assert.ok(Math.hypot(projected.x - points[0].x, projected.y - points[0].y) < 1e-8);

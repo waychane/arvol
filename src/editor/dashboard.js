@@ -1,3 +1,4 @@
+import { haLanguage, isChinese } from '../locale.js';
 
 // Lovelace dashboards are whole documents. Only edit cards we can address
 // unambiguously. Never convert an automatically generated or YAML dashboard.
@@ -15,7 +16,7 @@ async function listBoards(hass) {
   // Earlier HA versions did not include the default dashboard in the collection.
   const panel = hass.panels?.lovelace;
   if (panel?.config?.mode === 'storage' && !boards.some(b => b.url_path === 'lovelace')) {
-    boards.unshift({ url_path: null, title: panel.title || 'Overview', mode: 'storage' });
+    boards.unshift({ url_path: null, title: panel.title || (isChinese(haLanguage(hass)) ? '概览' : 'Overview'), mode: 'storage' });
   }
   return boards;
 }
@@ -247,7 +248,7 @@ function showDashboard({ host, planId, onChange }) {
     // connection and no service bridge to a user's devices.
     const frozen = data;
     try {
-      el.hass = { language: host._hass.language, states: host._hass.states, callWS: async () => frozen };
+      el.hass = { language: haLanguage(host._hass), states: host._hass.states, callWS: async () => frozen };
       el.setConfig(card);
       el.inert = true;
       preview.append(el);

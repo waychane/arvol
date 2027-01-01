@@ -1,0 +1,148 @@
+#hc-switchboard .hc-control.hc-group-control {
+  --inset:clamp(23px,2.2cqw,35px);
+  --control-fill:color-mix(in srgb,var(--ink) 6%,var(--surface));
+  --active-ink:#c6410e;
+  padding-top:calc(var(--safe-top) + clamp(16px,3.4cqh,35px));
+  padding-bottom:calc(12px + var(--safe-bottom));
+}
+#hc-switchboard.dark .hc-group-control {--active-ink:#ff895b}
+#hc-switchboard .hc-group-control .hc-device {flex:none;padding-bottom:0}
+#hc-switchboard .hc-group-control .hc-choice {
+  display:grid;grid-template-columns:40px minmax(0,1fr) 40px;
+  width:calc(100% + 14px);margin:0;
+}
+#hc-switchboard .hc-group-control .hc-choice button {height:42px;min-width:0}
+#hc-switchboard .hc-group-control .hc-choice button:not(.hc-name) {color:var(--secondary-ink)}
+#hc-switchboard .hc-group-control .hc-name {
+  flex-direction:column;gap:4px;width:100%;font-size:22px;line-height:1.24;height:auto;letter-spacing:.01em;
+}
+#hc-switchboard .hc-group-control .hc-name :is(span,small),
+#hc-switchboard .hc-group-control .hc-label :is(span,small) {
+  display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+}
+#hc-switchboard .hc-group-control .hc-name small {font-size:13px;color:var(--secondary-ink);font-weight:400}
+#hc-switchboard .hc-group-control .hc-dimmer {width:min(28cqw,34cqh,291px,100%);margin:clamp(8px,2.3cqh,26px) 0 -12px}
+#hc-switchboard .hc-group-control .hc-measure {transform:translateY(-10%);font-weight:380}
+#hc-switchboard .hc-group-control .hc-measure.hc-text {font-size:clamp(15px,2cqw,24px);transform:none}
+#hc-switchboard .hc-group-control .hc-caption {position:absolute;top:67%;font-size:12px;letter-spacing:.04em;color:var(--secondary-ink)}
+#hc-switchboard .hc-group-control .hc-dimmer>span {position:absolute;bottom:4.7%;color:var(--secondary-ink);pointer-events:none}
+#hc-switchboard .hc-group-control .hc-sm-sun {left:20%}
+#hc-switchboard .hc-group-control .hc-lg-sun {right:19%}
+#hc-switchboard .hc-group-control .hc-sm-sun svg {width:13px;height:13px}
+#hc-switchboard .hc-group-control .hc-lg-sun svg {width:19px;height:19px}
+#hc-switchboard .hc-group-control :is(.hc-power,.hc-actions) {display:flex;width:100%;gap:10px;margin-top:12px}
+#hc-switchboard .hc-group-control :is(.hc-power,.hc-actions) button {
+  flex:1;background:var(--control-fill);height:43px;border-radius:12px;font-weight:550;gap:8px;
+}
+#hc-switchboard .hc-group-control .hc-power svg {width:18px;height:18px}
+#hc-switchboard .hc-group-control .hc-power-on:enabled svg,
+#hc-switchboard .hc-group-control .hc-row[data-lit=true] .hc-channel svg,
+#hc-switchboard .hc-group-control .hc-row[data-current=true] .hc-label,
+#hc-switchboard .hc-group-control .hc-only[aria-pressed=true] {color:var(--active-ink)}
+#hc-switchboard .hc-group-control .hc-channels {margin-top:clamp(14px,2.7cqh,30px);min-width:0}
+#hc-switchboard .hc-group-control .hc-list-title button {height:100%;gap:3px}
+#hc-switchboard .hc-group-control .hc-only {font-size:12px;color:var(--secondary-ink)}
+#hc-switchboard .hc-group-control .hc-list {container:lights / size;overflow-x:hidden}
+#hc-switchboard .hc-group-control .hc-list .hc-row {height:clamp(42px,16.666cqh,64px);gap:8px}
+#hc-switchboard .hc-group-control .hc-list .hc-row:has(.hc-label small:not(:empty)) {min-height:46px}
+#hc-switchboard .hc-group-control .hc-list .hc-toggle {height:100%;width:44px}
+#hc-switchboard .hc-group-control .hc-channel {text-align:left}
+#hc-switchboard .hc-group-control .hc-label {font-size:15px;font-weight:520}
+#hc-switchboard .hc-group-control .hc-label small {font-size:11px;font-weight:400;color:var(--secondary-ink);margin-top:2px}
+#hc-switchboard .hc-group-control .hc-label small:empty {display:none}
+#hc-switchboard .hc-group-control .hc-row[data-lit=true] .hc-reading {color:var(--ink);font-weight:550}
+#hc-switchboard .hc-group-control .hc-tray {width:min(414px,calc(100% - 24px));padding-bottom:16px;overflow:auto}
+#hc-switchboard .hc-group-control .hc-tray h2 {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hc-switchboard .hc-group-control .hc-tray-list {overflow-wrap:anywhere;line-height:1.5}
+#hc-switchboard .hc-group-control .hc-summary {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font-size:13px;line-height:1.45;color:var(--secondary-ink);flex:none;
+}
+#hc-switchboard .hc-group-control .hc-summary button {min-height:38px;color:var(--active-ink);font-weight:550}
+#hc-switchboard .hc-group-control .hc-actions {flex:none}
+#hc-switchboard .hc-group-control .hc-actions :is(.hc-confirm,.hc-overview-off) {background:var(--ink);color:var(--porcelain)}
+#hc-switchboard .hc-group-control .hc-toast {
+  position:absolute;z-index:16;left:calc((100% + var(--left) - var(--side))/2);transform:translateX(-50%);
+  bottom:calc(16px + var(--safe-bottom));background:#212622f5;color:white;box-shadow:0 3px 20px #0002;
+  width:max-content;max-width:calc(100% - 32px - var(--sides));padding:5px 14px;min-height:44px;
+  display:flex;align-items:center;gap:14px;border-radius:14px;font-size:13px;pointer-events:none;
+}
+#hc-switchboard .hc-group-control .hc-toast button {height:34px;font-weight:560;color:#ffa17d;pointer-events:auto}
+
+@container hc (max-width:1130px) {
+  #hc-switchboard .hc-control.hc-group-control {--inset:21px;padding-top:calc(18px + var(--safe-top))}
+  #hc-switchboard .hc-group-control .hc-name {font-size:19px}
+  #hc-switchboard .hc-group-control .hc-dimmer {width:min(27cqw,32cqh,100%);margin:10px 0 -10px}
+  #hc-switchboard .hc-group-control .hc-measure {font-size:min(5.3cqw,6.55cqh)}
+  #hc-switchboard .hc-group-control .hc-caption {font-size:11px}
+  #hc-switchboard .hc-group-control .hc-channels {margin-top:13px}
+  #hc-switchboard .hc-group-control .hc-list-title {height:40px}
+  #hc-switchboard .hc-group-control .hc-power button {height:39px}
+  #hc-switchboard .hc-group-control .hc-label {font-size:14px}
+  #hc-switchboard .hc-group-control .hc-channel {gap:9px}
+  #hc-switchboard .hc-group-control .hc-channel .hc-reading {font-size:12px}
+}
+@container hc (max-height:540px) and (min-width:601px) {
+  #hc-switchboard .hc-control.hc-group-control {--inset:13px;padding-top:calc(6px + var(--safe-top));padding-bottom:var(--safe-bottom)}
+  #hc-switchboard .hc-group-control .hc-name {font-size:16px;gap:1px}
+  #hc-switchboard .hc-group-control .hc-name small {font-size:11px}
+  #hc-switchboard .hc-group-control .hc-dimmer {width:min(35cqh,158px);margin:1px 0 -7px}
+  #hc-switchboard .hc-group-control :is(.hc-dimmer>span,.hc-caption) {display:none}
+  #hc-switchboard .hc-group-control .hc-measure {font-size:min(7cqh,33px);transform:none}
+  #hc-switchboard .hc-group-control .hc-power {margin-top:6px;gap:6px}
+  #hc-switchboard .hc-group-control .hc-power button {height:32px;border-radius:9px;font-size:13px}
+  #hc-switchboard .hc-group-control .hc-channels {margin-top:4px}
+  #hc-switchboard .hc-group-control .hc-list-title {height:32px}
+  #hc-switchboard .hc-group-control :is(.hc-open,.hc-label) {font-size:13px}
+}
+@container hc ((max-width:710px) and (orientation:portrait)) or (max-width:600px) {
+  #hc-switchboard .hc-group-control {
+    display:grid;grid-template-columns:minmax(0,44fr) minmax(0,56fr);grid-template-rows:minmax(0,1fr);
+    gap:16px;padding:9px calc(var(--side) + 14px) calc(var(--safe-bottom) + 9px) calc(var(--left) + 14px);
+    border-top:1px solid var(--line);
+  }
+  #hc-switchboard .hc-control.hc-group-control {padding-top:9px;padding-bottom:calc(var(--safe-bottom) + 9px)}
+  #hc-switchboard .hc-group-control .hc-device {justify-content:space-between}
+  #hc-switchboard .hc-group-control .hc-choice {display:flex;width:100%;justify-content:center;gap:1px}
+  #hc-switchboard .hc-group-control .hc-choice .hc-name {height:auto;font-size:15px;gap:1px;flex:1}
+  #hc-switchboard .hc-group-control .hc-name small {font-size:11px}
+  #hc-switchboard .hc-group-control .hc-choice .hc-back {height:34px;width:26px}
+  #hc-switchboard .hc-group-control :is(.hc-back[data-home=true],.hc-undo,.hc-caption,.hc-dimmer>span) {display:none}
+  #hc-switchboard .hc-group-control .hc-dimmer {width:min(100%,clamp(92px,30.4cqh - 90px,187px));margin:2px 0 -2px}
+  #hc-switchboard .hc-group-control .hc-measure {font-size:min(5cqh,8cqw,39px);transform:none}
+  #hc-switchboard .hc-group-control .hc-measure.hc-text {font-size:14px}
+  #hc-switchboard .hc-group-control .hc-power {margin:0;gap:6px}
+  #hc-switchboard .hc-group-control .hc-power button {height:33px;border-radius:9px;font-size:12px;gap:4px}
+  #hc-switchboard .hc-group-control .hc-power button svg {width:14px;height:14px}
+  #hc-switchboard .hc-group-control .hc-channels {margin:0}
+  #hc-switchboard .hc-group-control .hc-list-title {height:34px}
+  #hc-switchboard .hc-group-control .hc-open {font-size:14px}
+  #hc-switchboard .hc-group-control .hc-only {font-size:11px}
+  #hc-switchboard .hc-group-control .hc-list .hc-row {height:clamp(38px,25cqh,55px);gap:3px}
+  #hc-switchboard .hc-group-control .hc-list .hc-channel {gap:6px}
+  #hc-switchboard .hc-group-control .hc-list .hc-channel svg {width:16px;height:16px}
+  #hc-switchboard .hc-group-control .hc-list .hc-label {font-size:13px}
+  #hc-switchboard .hc-group-control .hc-list .hc-reading {font-size:11px}
+  #hc-switchboard .hc-group-control .hc-list .hc-toggle {width:36px}
+  #hc-switchboard .hc-group-control .hc-list .hc-toggle i {width:31px;height:19px}
+  #hc-switchboard .hc-group-control .hc-list .hc-toggle i:after {height:15px;width:15px}
+  #hc-switchboard .hc-group-control .hc-list .hc-toggle[aria-checked=true] i:after {transform:translateX(12px)}
+  #hc-switchboard .hc-group-control .hc-toast {bottom:auto;top:calc(var(--safe-top) + 62px);font-size:12px}
+  #hc-switchboard .hc-group-control .hc-tray {padding-inline:16px}
+}
+@container hc (max-width:375px) {
+  #hc-switchboard .hc-control.hc-group-control {gap:10px;padding-left:calc(var(--left) + 11px);padding-right:calc(var(--side) + 11px)}
+  #hc-switchboard .hc-group-control :is(.hc-power button svg,.hc-list .hc-channel svg) {display:none}
+  #hc-switchboard .hc-group-control .hc-list .hc-label {font-size:12px}
+  #hc-switchboard .hc-group-control .hc-choice .hc-name {font-size:14px}
+  #hc-switchboard .hc-group-control .hc-open {font-size:13px}
+}
+@container hc (max-height:525px) and (max-width:600px) {
+  #hc-switchboard .hc-control.hc-group-control {padding-top:3px;padding-bottom:calc(var(--safe-bottom) + 3px)}
+  #hc-switchboard .hc-group-control .hc-name small {display:none}
+  #hc-switchboard .hc-group-control .hc-choice button {height:24px}
+  #hc-switchboard .hc-group-control .hc-choice .hc-back {height:24px}
+  #hc-switchboard .hc-group-control .hc-dimmer {width:79px;margin:0}
+  #hc-switchboard .hc-group-control .hc-measure {font-size:18px}
+  #hc-switchboard .hc-group-control .hc-list .hc-row {height:34px}
+}

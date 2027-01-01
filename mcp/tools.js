@@ -117,12 +117,13 @@ export function createHouseControlMcpServer({ store, haClient, version = package
       planId: z.string().describe('Unique plan identifier (slug)'),
       name: z.string().describe('Human-readable home name'),
       height: z.number().optional().describe('Default floor height in meters (default: 2.8)'),
-      floorName: z.string().optional().describe('Initial floor name (default: 一层)'),
+      floorName: z.string().optional().describe('Initial floor name. Overrides the default label.'),
+      language: z.string().optional().describe('Language tag for the default floor label, e.g. en or zh-Hans. Defaults to the server locale.'),
       theme: z.enum(['natural', 'architectural', 'night']).optional().describe('Initial visual theme'),
     },
-  }, async ({ planId, name, height, floorName, theme }) => {
+  }, async ({ planId, name, height, floorName, language, theme }) => {
     try {
-      const created = store.createPlan({ id: planId, name, height, floorName, theme, asDraft: true });
+      const created = store.createPlan({ id: planId, name, height, floorName, language, theme, asDraft: true });
       return jsonResult({ ok: true, planId, source: created.source, revision: created.plan.metadata.revision, plan: created.plan });
     } catch (err) {
       return errorResult('CREATE_FAILED', err.message);

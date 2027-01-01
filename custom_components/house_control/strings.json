@@ -3,11 +3,41 @@
     "step": {
       "user": {
         "title": "Arvol",
-        "description": "Enable local 3D floor plan storage, WebSocket API, and Home Assistant LLM / MCP tools."
+        "description": "Store 3D floor plans in Home Assistant and enable the WebSocket API and modeling tools for Assist and MCP."
       }
     },
     "abort": {
       "single_instance_allowed": "Arvol is already configured."
+    }
+  },
+  "services": {
+    "validate_plan": {
+      "name": "Validate floor plan",
+      "description": "Check a saved floor plan or a plan in Arvol format 1.0 for errors.",
+      "fields": {
+        "plan_id": {
+          "name": "Plan ID",
+          "description": "The ID of the saved plan to check."
+        },
+        "plan": {
+          "name": "Floor plan data",
+          "description": "Provide a floor plan object here to check it instead of a saved plan."
+        }
+      }
+    },
+    "discard_draft": {
+      "name": "Discard floor plan draft",
+      "description": "Delete the current draft and keep the published version. Requires administrator access.",
+      "fields": {
+        "plan_id": {
+          "name": "Plan ID",
+          "description": "The ID of the plan whose draft you want to discard."
+        },
+        "expected_revision": {
+          "name": "Expected revision",
+          "description": "Discard the draft only if the current revision matches this number."
+        }
+      }
     }
   }
 }

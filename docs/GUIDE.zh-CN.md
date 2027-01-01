@@ -24,6 +24,10 @@ https://github.com/waychane/arvol
 
 ## 打开工作台
 
+工作台和仪表板卡片默认跟随每位用户的 Home Assistant 界面语言。中文环境显示简体中文，其他语言环境显示英文。自己填写的户型、房间和灯具名称会保留原样。
+
+单张卡片也能固定用英文。在卡片编辑器里选「界面语言 → English」，或在卡片 YAML 中加上 `language: en`。选「跟随 Home Assistant」即可恢复自动切换。
+
 从侧边栏打开 Arvol 时，工作台会先找默认户型。点「我的户型」中户型旁的「⋯」，就能设置或取消默认户型。这个选择只对当前浏览器里的 Home Assistant 账号生效。
 
 如果打开的是某个户型的专属链接，工作台会直接显示该户型。
@@ -99,9 +103,12 @@ Home Assistant 每次都会保存整份仪表板配置，请避免多人同时�
 
 ### 使用灯光面板
 
-点图上的灯位或列表里的灯名，按电源键开关灯。也可以直接用列表里的开关。选中支持调光的灯后，转动旋钮，松手时亮度才会改变。
+- 「全屋」控制这个户型所有楼层里已绑定的灯，同一回路只算一次。点图上的房间名或底部的房间标签，就能单独控制一个房间。点「显示灯位」可以选中单盏灯。
+- 「全开」和「全关」会跳过离线设备。控制某个房间或单盏灯时，如果会影响其他房间的共用回路，Arvol 会先请你确认。取消后，所有灯都保持原样。
+- 转动旋钮，松手后统一调节亮着的可调光灯。关着的灯不会被打开。「只看亮灯」只筛选列表，不改变房间总控的范围。
+- Home Assistant 回传状态后，可以用「撤销」恢复上一次操作前的开关和亮度。之后又被调过或已离线的灯会跳过。
 
-点底部的房间名，只看这个房间的灯。点「全部」回到整层。工具栏可以切换 3D 和俯视图，也能更换外观。要恢复初始视角，点指南针。
+工具栏可以切换 3D 和俯视图，也能更换外观。要恢复初始视角，点指南针。
 
 如果屏幕侧边有留白，可从工作台的「⋯」菜单调整画布宽度。如果模型无法显示，请检查浏览器是否支持 WebGL 2。
 
@@ -122,6 +129,7 @@ show_draft: false
 | 选项 | 作用 |
 | --- | --- |
 | `title` | 自定义卡片标题。 |
+| `language` | `en` 为英文，`zh-Hans` 为简体中文。省略时跟随 Home Assistant。 |
 | `theme` | `natural` 为自然外观，`night` 为夜间外观。旧卡片设置的 `architectural` 在日常控制时会显示为自然外观。 |
 | `view_mode` | `isometric` 为 3D 斜俯视，`top` 为俯视图。 |
 | `low_quality` | 如果转动模型时卡顿，可以设为 `true`，降低渲染质量。 |
@@ -173,11 +181,15 @@ python3 -m http.server 8080 --bind 127.0.0.1
 
 打开[离线工作台](http://127.0.0.1:8080/studio.html)、[南窗卡片](http://127.0.0.1:8080/preview.html)或[经典卡片](http://127.0.0.1:8080/preview.html?classic=1)。[示例目录](../examples/plans/)里还有 50、100 和 160 ㎡ 的测试户型。
 
+离线工作台和示例卡片默认使用浏览器语言。在 `studio.html` 或 `preview.html` 后加 `?lang=en` 或 `?lang=zh` 即可切换。查看英文版经典卡片时用 `preview.html?classic=1&lang=en`。
+
 如果要单独使用户型引擎，运行 `npm run build:core` 和 `npm run test:core`。只处理数据时用 `build/core/index.js`，需要渲染和控制界面时用 `build/core/web.js`。详见[引擎接口](ARCHITECTURE.md#engine-entry-points)和[灯光接口示例](ARCHITECTURE.md#light-adapters)。
 
 ### 独立 Node MCP 服务
 
 [Node 服务](../mcp/server.js)使用独立的存储和工具名。[示例提示词](../src/ai/examples/prompts.md)适用于这个服务。在 Home Assistant 中建模时，请使用工作台里的「一键复制提示词」。
+
+独立服务的 `create_plan` 可通过 `language` 指定默认楼层名的语言，例如 `en` 或 `zh-Hans`。如果填写了 `floorName`，则以填写的名称为准。
 
 ```sh
 node mcp/server.js --data-dir ./.house-control-data

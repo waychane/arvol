@@ -12,6 +12,15 @@ function fixture(t) {
   return { root, store: new FloorPlanStore(root), plan };
 }
 
+test('the standalone MCP server localizes only the default name of a new floor', t => {
+  const { root, store } = fixture(t);
+  const firstFloor = fields => store.createPlan(fields).plan.floors[0].name;
+  assert.equal(firstFloor({ id: 'home', language: 'zh-Hans' }), '一层');
+  assert.equal(firstFloor({ id: 'other', language: 'en-GB' }), 'Main floor');
+  assert.equal(firstFloor({ id: 'custom', language: 'en', floorName: '阁楼' }), '阁楼');
+  assert.equal(new FloorPlanStore(root).getPlan('home').plan.floors[0].name, '一层');
+});
+
 test('history survives restart, undo, discard and recreating the same id', t => {
   const { root, store, plan } = fixture(t);
   assert.throws(() => store.createPlan({ id: 'p', asDraft: false }), /confirm/);

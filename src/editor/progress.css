@@ -24,6 +24,17 @@
 .pg-tabs button{min-height:36px;border-radius:10px}
 .pg-tabs [aria-pressed=true]{background:white;box-shadow:0 1px 4px #0002}
 .pg-review .pg-line:last-child{padding:0 16px 12px}
+.pg-zoom{display:flex;flex:none;white-space:nowrap}
+.pg-zoom button{min-width:38px}
+.pg-review .pg-line:last-child small{overflow-wrap:normal}
+.pg-review select{min-width:0}
+@container(max-width:360px){
+ .pg-review .pg-line:last-child{padding-inline:10px;gap:4px}
+ .pg-review .pg-line:last-child small{font-size:12px}
+ .pg-zoom button{padding-inline:6px}
+ .pg-tabs{flex:none}
+ .pg-review .pg-tabs button{padding-inline:5px;font-size:12px}
+}
 .pg-summary h3,.pg-summary details{margin-top:17px}
 .pg-summary p{margin-top:6px;font-size:14px}
 .pg-actions{margin-top:13px;justify-content:start;flex-wrap:wrap}

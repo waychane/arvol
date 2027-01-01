@@ -21,7 +21,6 @@ const name = (a) => a?.name || a?.id || '';
 export function mountLightEditor(host, element, snapshot, context, onExit) {
   const tr = host._tr.bind(host),
     root = element.attachShadow({ mode: 'open' });
-  element.lang = host._zh() ? 'zh' : 'en';
   const $ = (s) => root.querySelector(s),
     $$ = (s) => [...root.querySelectorAll(s)];
   const user = host._hass.user?.id,
@@ -39,22 +38,22 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
     stale = false;
   root.innerHTML = `<style>${css}</style><main id="frame" tabindex="-1">
 <div id="app">
-<section id="map" aria-label="${tr('户型图', 'Floor plan')}">
-<div id="stage"><canvas aria-label="${tr('可拖动旋转、双指缩放的户型图', 'Drag to rotate, pinch to zoom')}"></canvas><svg id="lines"></svg><div id="points"></div>
+<section id="map">
+<div id="stage"><canvas></canvas><svg id="lines"></svg><div id="points"></div>
 <div id="label"></div><div id="hint" role="status" hidden></div></div>
-<div id="maphead"><button id="exit" data-act="exit" title="${tr('返回设备绑定', 'Back to bindings')}" aria-label="${tr('返回设备绑定', 'Back to bindings')}"><i data-i="back"></i></button>
-<div id="heading"><button data-act="rooms" title="${tr('按房间查看', 'View room')}"><strong id="room"></strong><i data-i="down"></i></button><div id="stats"></div></div>
-<div class="tools"><div class="seg view"><button data-act="iso"><i data-i="cube"></i>3D</button><button data-act="top"><i data-i="top"></i>${tr('俯视', 'Top')}</button></div>
-<button data-act="add" class="add" aria-label="${tr('添加灯位', 'Add light')}" title="${tr('添加灯位', 'Add light')}"><i data-i="plus"></i><span>${tr('添加灯位', 'Add light')}</span></button>
-<button data-act="menu" class="more" aria-label="${tr('更多操作', 'More')}"><i data-i="more"></i></button>
+<div id="maphead"><button id="exit" data-act="exit"><i data-i="back"></i></button>
+<div id="heading"><button data-act="rooms"><strong id="room"></strong><i data-i="down"></i></button><div id="stats"></div></div>
+<div class="tools"><div class="seg view"><button data-act="iso"><i data-i="cube"></i>3D</button><button data-act="top"><i data-i="top"></i><span></span></button></div>
+<button data-act="add" class="add"><i data-i="plus"></i><span></span></button>
+<button data-act="menu" class="more"><i data-i="more"></i></button>
 </div></div>
 <div id="mapfoot">
-<button data-act="north" aria-label="${tr('朝北', 'North')}" title="${tr('朝北', 'North')}" id="compass"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" stroke="#242a2530" fill="#fff6"/><path fill="#eb521c" d="M22 13 28 24 22 22 16 24Z"/><path fill="#424641" d="M22 34 28 24 22 26 16 24Z"/><text x="22" y="11" font-size="8" font-weight="640" text-anchor="middle" fill="#363935">N</text></svg></button>
+<button data-act="north" id="compass"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" stroke="#242a2530" fill="#fff6"/><path fill="#eb521c" d="M22 13 28 24 22 22 16 24Z"/><path fill="#424641" d="M22 34 28 24 22 26 16 24Z"/><text x="22" y="11" font-size="8" font-weight="640" text-anchor="middle" fill="#363935">N</text></svg></button>
 <div id="key"></div>
-<div class="zoom"><button data-act="minus" aria-label="${tr('缩小', 'Zoom out')}"><i data-i="minus"></i></button><button data-act="fit" aria-label="${tr('复位视角', 'Fit')}" title="${tr('复位视角', 'Fit')}"><i data-i="fit"></i></button><button data-act="plus" aria-label="${tr('放大', 'Zoom in')}"><i data-i="plus"></i></button></div>
+<div class="zoom"><button data-act="minus"><i data-i="minus"></i></button><button data-act="fit"><i data-i="fit"></i></button><button data-act="plus"><i data-i="plus"></i></button></div>
 </div>
 </section>
-<aside id="panel" aria-label="${tr('灯位属性', 'Light details')}"></aside>
+<aside id="panel"></aside>
 </div>
 <div id="message" role="status" hidden></div>
 <div id="backdrop" hidden><section id="dialog" tabindex="-1" role="dialog" aria-labelledby="title" aria-modal="true"></section></div>
@@ -86,11 +85,11 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
     term = '',
     uid = 0;
   const kinds = {
-    spots: tr('射灯', 'Spot'),
-    strip: tr('灯带', 'Strip'),
-    floor: tr('落地灯', 'Floor'),
-    ceiling: tr('吸顶灯', 'Ceiling'),
-    pendant: tr('吊灯', 'Pendant'),
+    get spots() { return tr('射灯', 'Spot'); },
+    get strip() { return tr('灯带', 'Strip'); },
+    get floor() { return tr('落地灯', 'Floor'); },
+    get ceiling() { return tr('吸顶灯', 'Ceiling'); },
+    get pendant() { return tr('吊灯', 'Pendant'); },
   };
 
   let base = copy(initial),
@@ -122,10 +121,10 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
   const offline = (id) => !['on', 'off'].includes(host._hass.states?.[id]?.state) || !host._online;
   const state = (a) => (!a.device ? 'unbound' : conflict(a) ? 'shared' : offline(a.device) ? 'offline' : 'bound');
   const states = {
-    bound: tr('已绑定', 'Linked'),
-    unbound: tr('未绑定', 'Unlinked'),
-    shared: tr('共用设备', 'Shared'),
-    offline: tr('离线', 'Offline'),
+    get bound() { return tr('已绑定', 'Linked'); },
+    get unbound() { return tr('未绑定', 'Unlinked'); },
+    get shared() { return tr('共用设备', 'Shared'); },
+    get offline() { return tr('离线', 'Offline'); },
   };
   const stripDevice = ({ device, ...anchor }) => anchor;
   const clean = () => ({ ...plan, floors: [{ ...floor, deviceAnchors: arr.map(stripDevice) }] });
@@ -137,7 +136,7 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
     `<button class="${cls}" data-act="${act}" ${attrs}>${icon ? ic(icon) : ''}${label}</button>`;
   const ib = (act, icon, label, attrs = '') =>
     btn(act, '', icon, 'icon', `aria-label="${label}" title="${label}" ${attrs}`);
-  const shared = (id) => linkedTo(id).map(name).join('、');
+  const shared = (id) => linkedTo(id).map(name).join(tr('、', ', '));
   const typeIcon = (a) => `<span class="kind">${ic(a.subtype, 25)}</span>`;
   const value = (v) => `data-v="${esc(v)}"`;
   const title = (name, back = 'back') =>
@@ -171,15 +170,15 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
         const log = [];
         if (!a)
           log.push(
-            tr('新增' + kind(b) + '，位于' + name(rm(b.roomId)), 'Add ' + kind(b) + ' in ' + name(rm(b.roomId))),
+            tr('新增' + kind(b) + '，位于' + name(rm(b.roomId)), 'Added ' + kind(b).toLowerCase() + ' in ' + name(rm(b.roomId))),
           );
-        else if (!b) log.push(tr('从草稿移除灯位', 'Remove from draft'));
+        else if (!b) log.push(tr('从草稿移除灯位', 'Removed from draft'));
         else {
           if (a.name !== b.name) log.push(name(a) + ' → ' + name(b));
           if (!eq(a.position, b.position)) {
             const cm = Math.round(Math.hypot(b.position[0] - a.position[0], b.position[1] - a.position[1]) * 100);
             log.push(
-              tr('移动 ' + cm + ' 厘米', 'Move ' + cm + ' cm') +
+              tr('移动 ' + cm + ' 厘米', 'Moved ' + cm + ' cm') +
                 (a.roomId !== b.roomId ? ' → ' + name(rm(b.roomId)) : ''),
             );
           }
@@ -395,7 +394,34 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
       )
       .join('');
   }
+  function translateMap() {
+    element.lang = tr('zh-Hans', 'en');
+    const label = (selector, text, title = false) => {
+      const el = $(selector);
+      el.setAttribute('aria-label', text);
+      if (title) el.title = text;
+    };
+    label('#map', tr('户型图', 'Floor plan'));
+    label('canvas', tr('可拖动旋转、双指缩放的户型图', 'Drag to rotate, pinch to zoom'));
+    label('#exit', tr('返回设备绑定', 'Back to bindings'), true);
+    $('[data-act=rooms]').title = tr('按房间查看', 'View by room');
+    $('[data-act=top] span').textContent = tr('俯视', 'Top');
+    if ($('[data-act=iso]').disabled) {
+      $('[data-act=iso]').title = tr('当前环境不支持 WebGL，已切换俯视图', 'WebGL unavailable. Using 2D view.');
+    }
+    const add = tr('添加灯位', 'Add light');
+    label('[data-act=add]', add, true);
+    $('[data-act=add] span').textContent = add;
+    label('[data-act=menu]', tr('更多操作', 'More'));
+    label('#compass', tr('朝北', 'Face north'), true);
+    label('[data-act=minus]', tr('缩小', 'Zoom out'));
+    label('[data-act=plus]', tr('放大', 'Zoom in'));
+    label('[data-act=fit]', tr('复位视角', 'Reset view'), true);
+    label('#panel', tr('灯位属性', 'Light details'));
+  }
+
   function render() {
+    if (element.lang !== tr('zh-Hans', 'en')) translateMap();
     const a = cur(),
       n = delta().length,
       isHome = view === 'home';
@@ -445,7 +471,10 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
             : view === 'list'
               ? title(tr('灯位清单', 'Light list')) + listHTML()
               : addHTML();
-    if (view === 'devices') deviceRows();
+    if (view === 'devices') {
+      $('#search').value = term;
+      deviceRows();
+    }
     if (view === 'home' || view === 'list') {
       const row = panel.querySelector('.row.selected'),
         list = panel.querySelector('.rows');
@@ -1224,7 +1253,6 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
     scene = flatScene(canvas, clean(), projected, floor.id);
     mode = 'top';
     $('[data-act=iso]').disabled = true;
-    $('[data-act=iso]').title = tr('当前环境不支持 WebGL，已切换俯视图', 'WebGL unavailable. Using 2D view.');
   }
   bindCanvas();
   viewCamera(mode);
@@ -1262,6 +1290,23 @@ export function mountLightEditor(host, element, snapshot, context, onExit) {
     invalidate: invalidated,
     sync() {
       if (!active()) return invalidated();
+      if (element.lang !== tr('zh-Hans', 'en') && !busy && !drag && !addPointer && shade.hidden) {
+        // Repaint the same page, including any typed but uncommitted values.
+        const fields = [...panel.querySelectorAll('input[id]')].map(input => ({
+          id: input.id, value: input.value, focused: root.activeElement === input,
+          start: input.selectionStart, end: input.selectionEnd,
+        }));
+        render();
+        for (const { id, value, focused, start, end } of fields) {
+          const field = root.getElementById(id);
+          if (!field) continue;
+          field.value = value;
+          if (focused) {
+            field.focus({ preventScroll: true });
+            if (start != null) field.setSelectionRange(start, end);
+          }
+        }
+      }
       const next = buildDevices(host._hass, context);
       if (eq(next, lights)) return;
       const previous = lights;

@@ -83,6 +83,10 @@ Use `createLightController({ model, links }, adapter, onChange)` from either eng
 
 `controller.send(id)` toggles the last confirmed power state. `controller.send(id, percent)` accepts integers 1–100 for dimmable lights. Identical device keys share an in-flight lock within a controller. Only host snapshots update real light states. The write result indicates dispatch, and the host can report the final state later. `controller.controls(floorId, roomId)` filters before deduplicating. Use `controller.store.on(({ id }) => …)` to update every 3D anchor, including aliases.
 
+`controller.groups(floorId, locked)` returns the room lists for the active floor, all linked circuits across floors, and the current busy and undo flags. Both the card and Studio use `controller.groupAction({ action, roomId, id, percent })`. Omit both selectors for Home. A room or light request that crosses room boundaries returns `sharedRooms` before dispatch. Only resubmit the same request with `confirmed: true` after explicit approval. A changed target set requires another review.
+
+Power actions only dispatch to available circuits whose state would change. A level change targets lit, dimmable circuits. At most four requests run concurrently. Undo uses a single controller-local snapshot and skips circuits without a matching state report or whose state subsequently changed. Reloading a plan or replacing bindings retires its controller.
+
 This example runs after `npm run build:core` from the repository root with Node's ESM support. It uses the public 100 m² sample and the in-memory adapter. The adapter stays out of the generated bundles.
 
 ```js

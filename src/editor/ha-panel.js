@@ -13,6 +13,7 @@
  *    Home Assistant's built-in MCP Server / Assist, while keeping draft-first publish safety intact.
  */
 
+import { haLanguage, isChinese } from '../locale.js';
 import { renderLibrary, getDefaultId } from './library.js';
 import { renderProgress } from './progress.js';
 import { showDashboard } from './dashboard.js';
@@ -41,14 +42,14 @@ const HA_AI_PROMPT_ZH = `请用 Home Assistant 中的 Arvol 工具（house_contr
 5. 调用 house_control__get_top_view 与原图核对，再调用 house_control__get_isometric_view 检查三维比例。
 6. 列出各个房间的面积和需要我确认的地方。我会在 Arvol 工作台查看草稿。等我确认后，再调用 house_control__publish_plan(confirm=true) 发布。`;
 
-const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and build a 3D floor plan draft using Home Assistant's Arvol tools (house_control__*):
+const HA_AI_PROMPT_EN = `Use the Arvol tools in Home Assistant (house_control__*) to create a 3D draft from my floor plan.
 
-1. Call house_control__get_guide first to read the coordinate rules, furniture catalog, and my Home Assistant's real floors, areas, and entities.
-2. Determine orientation and scale (if no dimension labels exist, preserve visual proportions, set metadata.estimatedDimensions = true, and ask me for one known wall length afterward to run calibrate_scale).
-3. Call house_control__create_plan, then batch rooms (adjacent rooms share exact boundary coordinates), openings, and essential minimalist furniture via house_control__apply_operations (no invented clutter).
-4. Call house_control__validate_plan (and house_control__repair_plan if needed) until there are 0 errors.
+1. Start with house_control__get_guide. Check the coordinate rules, furniture catalog, and the floors, areas and lights in Home Assistant.
+2. Check the orientation and scale. If the drawing has no dimensions, keep its proportions, set metadata.estimatedDimensions = true and ask me for a known wall length to calibrate the scale. Label estimates clearly.
+3. Use house_control__create_plan for a new draft. Use house_control__apply_operations to add room polygons, partitions, doors, windows and the main furniture shown. Use identical coordinates for shared boundaries. Match the door and window types on the drawing.
+4. Run house_control__validate_plan. If necessary, use house_control__repair_plan and validate again until no errors remain.
 5. Call house_control__get_top_view and house_control__get_isometric_view to verify layout and proportions.
-6. Summarize room areas and uncertain items. I will inspect the live 3D draft in Home Assistant's Arvol panel and confirm before you call house_control__publish_plan(confirm=true).`;
+6. List room areas and anything I need to check. Wait for me to review the draft in Arvol Studio and confirm before calling house_control__publish_plan(confirm=true).`;
 
 const PANEL_EXTRA_CSS = `
 :host {
@@ -461,6 +462,8 @@ class HouseControlPanel extends HTMLElement {
         this._updateSyncNotice();
         if (this._online) void this._retrySync({ automatic: true });
       }
+      // hass may be mutated in place. Compare with the rendered language.
+      if (this._panelChinese != null && this._panelChinese !== this._zh()) this._refreshLanguage();
       this._lights?.sync();
       this._lightEditor?.sync();
     }
@@ -469,7 +472,7 @@ class HouseControlPanel extends HTMLElement {
   _invalidateBindings() {
     if (!this._activePlanId) return;
     this._bindingsPending = {};
-    this._board?.cancelAdjustment();
+    this._board?.resetBindings();
     this._refreshControls();
   }
 
@@ -606,11 +609,77 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _zh() {
-    return /^zh/i.test(this._hass?.language || navigator.language);
+    return isChinese(haLanguage(this._hass));
   }
 
   _tr(zh, en) {
     return this._zh() ? zh : en;
+  }
+
+  _translatePanel() {
+    const q = selector => this.shadowRoot.querySelector(selector);
+    const tr = this._tr.bind(this);
+    this._panelChinese = this._zh();
+    this._sampleLabels = null;
+    q('#panelRoot').lang = tr('zh-Hans', 'en');
+    q('#haMenuBtn').setAttribute('aria-label', tr('菜单', 'Menu'));
+    q('#planSelect').setAttribute('aria-label', tr('户型', 'Floor plan'));
+    q('#moreTools').setAttribute('aria-label', tr('更多工具', 'More tools'));
+    q('#stage').setAttribute('aria-label', tr('三维户型，可拖动旋转或双指缩放', '3D floor plan. Drag to rotate or pinch to zoom'));
+    q('#underlayImg').alt = tr('户型底图', 'Floor plan underlay');
+    q('#draftIndicator .long-label').textContent = tr('有未发布草稿', 'Unpublished draft');
+    q('#draftIndicator .short-label').textContent = tr('草稿', 'Draft');
+    q('#newPlanBtn').textContent = tr('+ 新建', '+ New');
+    q('#viewIsoBtn .long-label').textContent = tr('3D 斜俯视', '3D');
+    q('#viewTopBtn .long-label').textContent = tr('俯视图', 'Top view');
+    q('#viewTopBtn .short-label').textContent = tr('俯视', 'Top');
+    q('#resetCamBtn').textContent = tr('重置', 'Reset');
+    q('[data-theme-btn=natural]').textContent = tr('自然', 'Natural');
+    q('[data-theme-btn=architectural]').textContent = tr('白模', 'White model');
+    q('[data-theme-btn=night]').textContent = tr('夜间', 'Night');
+    q('#lowQBtn').textContent = tr('省电', 'Save power');
+    q('#copyPromptBtn').textContent = tr('复制 AI 提示词', 'Copy AI prompt');
+    q('#enterEditBtn').textContent = tr('✎ 编辑户型', '✎ Edit');
+    q('#donePublishBtn').textContent = tr('✓ 发布户型', '✓ Publish');
+    q('#exitEditBtn').textContent = tr('完成编辑', 'Done');
+    q('#livePill span:last-child').textContent = tr('实时同步', 'Live');
+    q('#webglFallback h2').textContent = tr('WebGL 2 不可用', 'WebGL 2 unavailable');
+    q('#webglFallback p').textContent = tr('请检查浏览器是否支持 WebGL 2，并开启硬件加速。你仍可检查户型、绑定灯光或导入导出文件。', 'Check that your browser supports WebGL 2 and hardware acceleration is on. You can still edit the plan, link lights, and import or export files.');
+    q('[data-tab=edit]').textContent = tr('编辑模型', 'Edit model');
+    q('[data-tab=bindings]').textContent = tr('设备绑定', 'Bindings');
+    q('[data-tab=revisions]').textContent = tr('版本', 'History');
+    q('[data-tab=tools]').textContent = tr('对照户型图', 'Overlay');
+    q('#syncNotice button').textContent = tr('重试', 'Retry');
+  }
+
+  _refreshLanguage() {
+    // Keep the same canvas, command locks, connection and draft history.
+    this._translatePanel();
+    this._board?.setLanguage(this._panelChinese);
+    this._renderPlanOptions();
+    this._renderRoomChips();
+    this._updateTopbarState();
+    if (this._screenName && !this._libraryWriting) this._screen(this._screenName);
+    // A binding review owns its uncommitted selections. Do not replace its
+    // controls, or dismiss any open confirmation, just to change language.
+    if (this._mode !== 'edit' || this._remoteChanged || this._committing ||
+        !this.shadowRoot.getElementById('modalBackdrop').hidden) return;
+    if (!this._formDirty) this._renderSidebar();
+    else if (this._tab === 'edit') {
+      const body = this.shadowRoot.getElementById('tabBody');
+      const inputs = [...body.querySelectorAll('input[id],select[id]')];
+      const focused = this.shadowRoot.activeElement;
+      this._renderEditTab(body);
+      for (const input of inputs) {
+        const next = this.shadowRoot.getElementById(input.id);
+        if (!next) continue;
+        next.value = input.value;
+        if (input === focused) {
+          next.focus({ preventScroll: true });
+          if (input.selectionStart != null) next.setSelectionRange(input.selectionStart, input.selectionEnd);
+        }
+      }
+    }
   }
 
   _isAdmin() {
@@ -673,40 +742,40 @@ class HouseControlPanel extends HTMLElement {
         <main class="viewport">
           <div class="topbar">
             <div class="pill-group">
-              <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4H16M2 9H16M2 14H16" stroke="currentColor" stroke-width="1.6"/></svg></button>
+              <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label=""><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4H16M2 9H16M2 14H16" stroke="currentColor" stroke-width="1.6"/></svg></button>
               <div class="brand">Arvol <small id="brandMode"></small></div>
-              <select class="ctrl" id="planSelect" aria-label="Plan"></select>
-              <button class="draft-pill" id="draftIndicator" type="button" hidden><span class="long-label">${this._tr('有未发布草稿', 'Unpublished Draft')}</span><span class="short-label">${this._tr('草稿', 'Draft')}</span></button>
-              <button class="btn" id="newPlanBtn" type="button" hidden>+ ${this._tr('新建', 'New')}</button>
+              <select class="ctrl" id="planSelect" aria-label=""></select>
+              <button class="draft-pill" id="draftIndicator" type="button" hidden><span class="long-label"></span><span class="short-label"></span></button>
+              <button class="btn" id="newPlanBtn" type="button" hidden></button>
             </div>
             <div class="pill-group">
-              <button class="btn active" id="viewIsoBtn" type="button"><span class="long-label">${this._tr('3D 斜俯视', '3D')}</span><span class="short-label">3D</span></button>
-              <button class="btn" id="viewTopBtn" type="button"><span class="long-label">${this._tr('俯视图', 'Top')}</span><span class="short-label">${this._tr('俯视', 'Top')}</span></button>
-              <button class="btn" id="resetCamBtn" type="button">${this._tr('重置', 'Reset')}</button>
+              <button class="btn active" id="viewIsoBtn" type="button"><span class="long-label"></span><span class="short-label">3D</span></button>
+              <button class="btn" id="viewTopBtn" type="button"><span class="long-label"></span><span class="short-label"></span></button>
+              <button class="btn" id="resetCamBtn" type="button"></button>
             </div>
-            <button class="btn" id="moreTools" type="button" aria-controls="extraTools" aria-expanded="false" aria-label="${this._tr('更多工具', 'More tools')}"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg></button>
+            <button class="btn" id="moreTools" type="button" aria-controls="extraTools" aria-expanded="false" aria-label=""><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg></button>
             <div class="pill-group" id="extraTools">
-              <button class="btn active" data-theme-btn="natural" type="button">${this._tr('自然', 'Natural')}</button>
-              <button class="btn" data-theme-btn="architectural" type="button">${this._tr('白模', 'White model')}</button>
-              <button class="btn" data-theme-btn="night" type="button">${this._tr('夜间', 'Night')}</button>
-              <button class="btn" id="lowQBtn" type="button" hidden>${this._tr('省电', 'Low-Q')}</button>
-              <button class="btn" id="copyPromptBtn" type="button" hidden>${this._tr('复制 AI 提示词', 'Copy AI Prompt')}</button>
-              <button class="btn primary" id="enterEditBtn" type="button">${this._tr('✎ 编辑户型', '✎ Edit')}</button>
-              <button class="btn primary" id="donePublishBtn" type="button" hidden>${this._tr('✓ 发布户型', '✓ Publish')}</button>
-              <button class="btn" id="exitEditBtn" type="button" hidden>${this._tr('完成编辑', 'Done')}</button>
-              <span class="live-pill" id="livePill" hidden><span class="live-dot"></span>${this._tr('实时同步', 'Live')}</span>
+              <button class="btn active" data-theme-btn="natural" type="button"></button>
+              <button class="btn" data-theme-btn="architectural" type="button"></button>
+              <button class="btn" data-theme-btn="night" type="button"></button>
+              <button class="btn" id="lowQBtn" type="button" hidden></button>
+              <button class="btn" id="copyPromptBtn" type="button" hidden></button>
+              <button class="btn primary" id="enterEditBtn" type="button"></button>
+              <button class="btn primary" id="donePublishBtn" type="button" hidden></button>
+              <button class="btn" id="exitEditBtn" type="button" hidden></button>
+              <span class="live-pill" id="livePill" hidden><span class="live-dot"></span><span></span></span>
             </div>
           </div>
 
           <div class="underlay-layer" id="underlayLayer" hidden>
-            <img id="underlayImg" alt="Floor plan underlay">
+            <img id="underlayImg" alt="">
           </div>
           <div id="controlHost"></div>
-          <canvas id="stage" aria-label="3D floor plan"></canvas>
+          <canvas id="stage" aria-label=""></canvas>
           <div class="fallback" id="webglFallback" hidden>
             <div>
-              <h2>${this._tr('WebGL 2 不可用', 'WebGL 2 Unavailable')}</h2>
-              <p>${this._tr('请检查浏览器是否支持 WebGL 2，并开启硬件加速。你仍可检查户型、绑定灯光或导入导出文件。', 'Check WebGL 2 support. Right-side controls remain active.')}</p>
+              <h2></h2>
+              <p></p>
             </div>
           </div>
           <div class="bottom-dock">
@@ -716,10 +785,10 @@ class HouseControlPanel extends HTMLElement {
 
         <aside class="sidebar">
           <div class="tabs" id="tabBar">
-            <button class="btn active" data-tab="edit" type="button">${this._tr('编辑模型', 'Edit Model')}</button>
-            <button class="btn" data-tab="bindings" type="button">${this._tr('设备绑定', 'Bindings')}</button>
-            <button class="btn" data-tab="revisions" type="button">${this._tr('版本', 'History')}</button>
-            <button class="btn" data-tab="tools" type="button">${this._tr('对照户型图', 'Floor Plan')}</button>
+            <button class="btn active" data-tab="edit" type="button"></button>
+            <button class="btn" data-tab="bindings" type="button"></button>
+            <button class="btn" data-tab="revisions" type="button"></button>
+            <button class="btn" data-tab="tools" type="button"></button>
           </div>
           <div id="tabBody" style="display:flex;flex-direction:column;gap:12px;"></div>
         </aside>
@@ -727,11 +796,13 @@ class HouseControlPanel extends HTMLElement {
       <div id="flowHost" hidden></div>
           <div class="toast" id="toast" role="status" hidden></div>
           <div class="sync-notice" id="syncNotice" role="status" hidden>
-            <span></span><button type="button" class="btn primary">${this._tr('重试', 'Retry')}</button>
+            <span></span><button type="button" class="btn primary"></button>
           </div>
 
       <div class="modal-backdrop" id="modalBackdrop" hidden></div>
     </div>`;
+
+    this._translatePanel();
 
     // The scene needs a model to initialize. Keep its placeholder inert until
     // HA has confirmed the actual plan or an empty library.
@@ -769,6 +840,9 @@ class HouseControlPanel extends HTMLElement {
       onView: view => this._setView(view),
       onRoom: id => this._focusRoom(id),
       onSend: (id, percent) => this._toggleLight(id, percent),
+      onGroup: intent => {
+        if (this._canControlLights()) return this._lights.groupAction(intent);
+      },
       onFloor: id => {
         this._focusedRoomId = null;
         this._scene?.setFloor(id);
@@ -806,7 +880,7 @@ class HouseControlPanel extends HTMLElement {
             this._controller.select(null);
           }
         },
-        onProject: (points, degrees) => this._board?.project(points, degrees),
+        onProject: (points, degrees, rooms) => this._board?.project(points, degrees, rooms),
         onLightToggle: id => this._pickLight(id),
         onMoveFurniture: ({ id, position }) => {
           if (this._mode !== 'edit' || this._tab !== 'edit') return;
@@ -1070,7 +1144,7 @@ class HouseControlPanel extends HTMLElement {
       this._toast(this._tr('部分灯位已移除，请检查灯光绑定', 'Some light anchors are missing. Review bindings.'));
     }
     this._lights = createLightController(this._lightPlan,
-      createHomeAssistantLights(() => this._hass), () => this._refreshControls());
+      createHomeAssistantLights(() => this._hass, () => this._canControlLights()), () => this._refreshControls());
     const store = this._lightStore = this._lights.store;
     const render = id => this._scene?.setLightState(id, store.state.lights[id]);
     this._offLight = store.on(({ id }) => render(id));
@@ -1078,9 +1152,15 @@ class HouseControlPanel extends HTMLElement {
     this._refreshControls();
   }
 
+  _canControlLights() {
+    return !!this._lights && this._mode === 'control' && !this._screenName &&
+      !this._loadError && !this._loadingSeq && !this._bindingsPending &&
+      (this._lightPlan.demo ? !this._activePlanId : this._online);
+  }
+
   async _toggleLight(anchorId, percent) {
     const lights = this._lights;
-    if (this._screenName || this._loadError || !lights || this._bindingsPending || this._mode !== 'control' || (this._lightPlan.demo && this._activePlanId)) return;
+    if (!this._canControlLights()) return;
     try {
       await lights.send(anchorId, percent);
     } catch (err) {
@@ -1093,32 +1173,51 @@ class HouseControlPanel extends HTMLElement {
     const { demo, links } = this._lightPlan;
     if (!demo && !links.has(id)) return;
     const floor = this._scene?.floorId;
-    const match = lamps => lamps.find(l => demo ? l.id === id : links.get(l.id) === links.get(id));
-    let target = match(visibleLamps(this._lightPlan, floor, this._focusedRoomId));
-    if (!target && this._focusedRoomId) {
-      this._focusRoom(null);
-      target = match(visibleLamps(this._lightPlan, floor, null));
-    }
+    const lamp = this._lightPlan.model.lights.find(item => item.id === id && item.level === floor);
+    if (!lamp) return;
+    if (this._focusedRoomId !== lamp.room) this._focusRoom(lamp.room);
+    const target = visibleLamps(this._lightPlan, floor, lamp.room)
+      .find(l => demo ? l.id === id : links.get(l.id) === links.get(id));
     if (target) this._board.selectLight(target.id);
+  }
+
+  // Only the built-in demo has localized names. Keep the live controller,
+  // light levels and the user's own saved names independent of UI language.
+  _displayPlan() {
+    if (this._selectedPlan === DEFAULT_TEMPLATE && !this._activePlanId && !this._controller.canUndo) {
+      return this._sampleLabels ??= southlightPlan(this._zh());
+    }
+    return this._controller.plan;
   }
 
   _refreshControls() {
     if (!this._board || this._mode !== 'control' || !this._controller) return;
-    const plan = this._controller.plan;
+    const plan = this._displayPlan();
     const floors = plan.floors || [];
     const floor = floors.find(f => f.id === this._scene?.floorId) || floors[0];
     const lighting = this._lightPlan;
     const demo = lighting?.demo && !this._activePlanId;
-    const lights = this._lights?.controls(floor?.id, this._focusedRoomId, !!this._bindingsPending) || [];
+    const locked = !!this._bindingsPending || !!this._loadError || !!this._loadingSeq;
+    const lights = this._lights?.controls(floor?.id, this._focusedRoomId, locked) || [];
+    const groups = this._lights?.groups(floor?.id, locked);
+    if (demo && plan === this._sampleLabels) {
+      const names = new Map(floor.deviceAnchors.map(a => [a.id, a.name]));
+      for (const room of groups.rooms) {
+        room.name = floor.rooms.find(r => r.id === room.id)?.name || room.name;
+      }
+      for (const light of [...lights, ...groups.lights, ...groups.rooms.flatMap(r => r.lights)]) {
+        light.name = names.get(light.id) || light.name;
+      }
+    }
     const count = lights.filter(l => l.on && l.available).length;
-    let status = count ? this._tr(`${count} 盏灯亮着`, `${count} on`) : this._tr('未开灯', 'All off');
+    let status = count ? this._tr(`${count} 盏灯亮着`, count === 1 ? '1 light on' : `${count} lights on`) : this._tr('未开灯', 'No lights on');
     if (!lights.length) {
       if (lighting?.hasStaleBindings) status = this._tr('没有有效绑定', 'No valid bindings');
       else if (this._focusedRoomId) status = this._tr('此房间没有可控灯具', 'No lights in room');
       else status = this._tr('尚未绑定灯光', 'No lights linked');
     } else if (lights.every(l => !l.available)) status = this._tr('灯具不可用', 'Lights unavailable');
     this._board.update({
-      planId: this._selectedPlan, title: plan.name || plan.id, status, lights,
+      planId: this._selectedPlan, title: plan.name || plan.id, status, lights, groups,
       plans: Array.from(this.shadowRoot.getElementById('planSelect').options, opt => ({ id: opt.value, name: opt.text })),
       hint: demo ? this._tr('演示', 'Demo') : this._planSource === 'draft' ? this._tr('草稿', 'Draft') : '',
       floors, floorId: floor?.id, rooms: floor?.rooms || [], roomId: this._focusedRoomId,
@@ -1222,8 +1321,8 @@ class HouseControlPanel extends HTMLElement {
       : `<span class="badge">${this._tr('点击下方按钮复制', 'Click Copy below')}</span>`;
     const backdrop = this._openModal(`
       <div class="modal-head">
-        <h2>${this._tr('用 AI 创建户型', 'AI Floor Plan Modeling Prompt')}</h2>
-        <div class="row">${badge}<button class="btn" data-modal-close type="button" aria-label="Close">✕</button></div>
+        <h2>${this._tr('用 AI 创建户型', 'Create a floor plan with AI')}</h2>
+        <div class="row">${badge}<button class="btn" data-modal-close type="button" aria-label="${this._tr('关闭', 'Close')}">✕</button></div>
       </div>
       <div class="modal-body">
         <ol class="guide-steps">
@@ -1235,7 +1334,7 @@ class HouseControlPanel extends HTMLElement {
       </div>
       <div class="modal-foot">
         <button class="btn subtle" data-modal-close type="button">${this._tr('关闭', 'Close')}</button>
-        <button class="btn primary" id="modalCopyBtn" type="button">${this._tr('一键复制提示词', 'Copy Prompt')}</button>
+        <button class="btn primary" id="modalCopyBtn" type="button">${this._tr('一键复制提示词', 'Copy prompt')}</button>
       </div>
     `);
     if (!backdrop) return;
@@ -1249,7 +1348,7 @@ class HouseControlPanel extends HTMLElement {
       if (ok) {
         copyBtn.textContent = this._tr('✓ 已复制', '✓ Copied');
         this._toast(this._tr('已复制到剪贴板', 'Copied to clipboard'));
-        setTimeout(() => { copyBtn.textContent = this._tr('一键复制提示词', 'Copy Prompt'); }, 1800);
+        setTimeout(() => { copyBtn.textContent = this._tr('一键复制提示词', 'Copy prompt'); }, 1800);
       } else {
         area.focus();
         area.select();
@@ -1383,15 +1482,15 @@ class HouseControlPanel extends HTMLElement {
     const backdrop = this._openModal(`
       <div class="modal-head">
         <h2>${imported ? this._tr('确认导入', 'Confirm import') : this._tr('以南窗为模板', 'Start with Southlight')}</h2>
-        <button class="btn" data-modal-close type="button" aria-label="Close">✕</button>
+        <button class="btn" data-modal-close type="button" aria-label="${this._tr('关闭', 'Close')}">✕</button>
       </div>
       <div class="modal-body">
         <div class="hc-import">${floorDrawing(initial)}
           <div><b>${esc(initial.name || initial.id)}</b>
           <small class="hc-facts">
             <span>${approx}${stats?.totalAreaM2 ?? '–'} m²</span>
-            <span>${stats?.rooms ?? 0} ${this._tr('个空间', 'spaces')}</span>
-            <span>${lightCount} ${this._tr('个灯位', 'lights')}</span>
+            <span>${stats?.rooms ?? 0} ${this._tr('个空间', stats?.rooms === 1 ? 'room' : 'rooms')}</span>
+            <span>${lightCount} ${this._tr('个灯位', lightCount === 1 ? 'light' : 'lights')}</span>
           </small></div>
         </div>
         <div class="field"><label for="newPlanName">${this._tr('户型名称', 'Name')}</label><input class="ctrl" id="newPlanName" maxlength="120" type="text" placeholder="${this._tr('例如：我的家', 'e.g. My Home')}" value="${this._tr('我的住宅', 'My Home')}"></div>
@@ -1400,7 +1499,7 @@ class HouseControlPanel extends HTMLElement {
       </div>
       <div class="modal-foot">
         <button class="btn subtle" data-modal-close type="button">${this._tr('取消', 'Cancel')}</button>
-        <button class="btn primary" id="confirmNewPlanBtn" type="button">${this._tr('创建草稿', 'Create Draft')}</button>
+        <button class="btn primary" id="confirmNewPlanBtn" type="button">${this._tr('创建草稿', 'Create draft')}</button>
       </div>
     `);
     if (!backdrop) return;
@@ -1461,7 +1560,7 @@ class HouseControlPanel extends HTMLElement {
     const backdrop = this._openModal(`
       <div class="modal-head">
         <h2>${esc(title)}</h2>
-        <button class="btn" data-modal-close type="button" aria-label="Close">✕</button>
+        <button class="btn" data-modal-close type="button" aria-label="${this._tr('关闭', 'Close')}">✕</button>
       </div>
       <div class="modal-body">
         <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--text)">${esc(message)}</p>
@@ -1605,7 +1704,7 @@ class HouseControlPanel extends HTMLElement {
           }
           if (!await this._loadHAPlan(pid, { keepCamera: !firstPlan, bindingsOnly: action === 'bindings_saved', background: true })) return;
           if (this._screenName) this._screen('guide');
-          this._toast(this._tr(`「${pid}」已同步`, `Live update: ${pid} (${action})`));
+          this._toast(this._tr(`「${pid}」已同步`, `Updated ${pid}`));
         }
       }, 'house_control_plan_updated');
       if (current()) {
@@ -1649,6 +1748,12 @@ class HouseControlPanel extends HTMLElement {
       return false;
     }
 
+    this._renderPlanOptions();
+    this._refreshControls();
+    return true;
+  }
+
+  _renderPlanOptions() {
     const sel = this.shadowRoot.getElementById('planSelect');
     sel.replaceChildren();
     for (const p of this._plans) {
@@ -1663,8 +1768,6 @@ class HouseControlPanel extends HTMLElement {
     }
 
     sel.value = this._selectedPlan;
-    this._refreshControls();
-    return true;
   }
 
   async _loadHAPlan(planId, {
@@ -1673,6 +1776,8 @@ class HouseControlPanel extends HTMLElement {
   } = {}) {
     const seq = ++this._loadSeq;
     this._loadingSeq = seq;
+    this._board?.resetBindings();
+    this._refreshControls();
     const sel = this.shadowRoot.getElementById('planSelect');
     sel.value = this._selectedPlan;
     try {
@@ -1740,6 +1845,7 @@ class HouseControlPanel extends HTMLElement {
     } finally {
       if (this._loadingSeq === seq) {
         this._loadingSeq = null;
+        this._refreshControls();
         this._updateSyncNotice();
       }
     }
@@ -1828,7 +1934,7 @@ class HouseControlPanel extends HTMLElement {
     const chips = this.shadowRoot.getElementById('roomChips');
     if (!chips || !this._controller) return;
     chips.replaceChildren();
-    const floors = this._controller.plan.floors || [];
+    const floors = this._displayPlan().floors || [];
     const floor = floors.find(f => f.id === this._scene?.floorId) || floors[0];
     if (floors.length > 1 && this._scene) {
       const picker = document.createElement('select');
@@ -1911,7 +2017,7 @@ class HouseControlPanel extends HTMLElement {
     const st = val.stats || { rooms: 0, walls: 0, furniture: 0, totalAreaM2: 0, sharedWalls: 0, openings: 0 };
     const sel = this._controller.findSelectedObject();
     const uncertain = this._controller.plan.metadata?.uncertainItems || [];
-    const introHtml = `<div class="tab-intro">${this._tr('可以修改房间名称和地板材质，调整家具的位置、尺寸或整个户型的比例。', 'Edit room names, floor materials, furniture placement/size, scale, and validation.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('可以修改房间名称和地板材质，调整家具的位置、尺寸或整个户型的比例。', 'Rename rooms, change flooring, move or resize furniture, and adjust the scale.')}</div>`;
 
     const draftSection = this._activePlanId
       ? (this._hasDraft || this._pendingDraft
@@ -1928,17 +2034,17 @@ class HouseControlPanel extends HTMLElement {
               <span style="font-size:11.5px;color:var(--muted)">plan_id: <code>${esc(this._activePlanId)}</code></span>
             </div>`)
       : `<div class="draft-banner">
-          <div style="font-size:12px">${this._tr('这是示例户型。要编辑自己的家，请在「我的户型」里新建户型。', 'Viewing built-in sample. Click + New or ask your MCP AI client to model your home.')}</div>
+          <div style="font-size:12px">${this._tr('这是示例户型。要编辑自己的家，请在「我的户型」里新建户型。', 'This is a sample plan. Open My plans and choose New plan to create your own.')}</div>
         </div>`;
 
     let inspectorHtml = '';
     if (!sel) {
       inspectorHtml = `
-        <h3>${this._tr('编辑模型', 'Edit Model')}</h3>
-        <div style="color:var(--muted);font-size:12px">${this._tr('点选房间或家具进行编辑。选中家具后，拖动就能移动它。', 'Click any room or furniture to edit; drag selected furniture on the floor.')}</div>
-        <div class="field"><label>${this._tr('全屋地板', 'All Floors')}</label>
+        <h3>${this._tr('编辑模型', 'Edit model')}</h3>
+        <div style="color:var(--muted);font-size:12px">${this._tr('点选房间或家具进行编辑。选中家具后，拖动就能移动它。', 'Select a room or a piece of furniture to edit it. Drag selected furniture to move it.')}</div>
+        <div class="field"><label>${this._tr('全屋地板', 'Flooring for all rooms')}</label>
           <select class="ctrl" id="allFloorMat">
-            ${Object.values(FLOOR_MATERIALS).map((m) => `<option value="${m.id}">${m.zh} (${m.name})</option>`).join('')}
+            ${Object.values(FLOOR_MATERIALS).map((m) => `<option value="${m.id}">${this._tr(m.zh, m.name)}</option>`).join('')}
           </select>
         </div>
         <div class="row"><button class="btn primary" id="applyAllFloorBtn">${this._tr('应用到所有房间', 'Apply to all rooms')}</button></div>
@@ -1950,14 +2056,14 @@ class HouseControlPanel extends HTMLElement {
       inspectorHtml = `
         <h3>${this._tr('房间', 'Room')} <code>${esc(rm.id)}</code></h3>
         <div class="field"><label>${this._tr('名称', 'Name')}</label><input class="ctrl" id="roomNameIn" value="${esc(rm.name)}"></div>
-        <div class="field"><label>${this._tr('地板', 'Floor')}</label>
+        <div class="field"><label>${this._tr('地板', 'Flooring')}</label>
           <select class="ctrl" id="roomMatIn">
-            ${Object.values(FLOOR_MATERIALS).map((m) => `<option value="${m.id}" ${m.id === rm.floorMaterial ? 'selected' : ''}>${m.zh} (${m.name})</option>`).join('')}
+            ${Object.values(FLOOR_MATERIALS).map((m) => `<option value="${m.id}" ${m.id === rm.floorMaterial ? 'selected' : ''}>${this._tr(m.zh, m.name)}</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label>${this._tr('墙面', 'Wall')}</label>
+        <div class="field"><label>${this._tr('墙面', 'Wall finish')}</label>
           <select class="ctrl" id="roomWallMatIn">
-            ${Object.values(WALL_MATERIALS).map((m) => `<option value="${m.id}" ${m.id === (rm.wallMaterial || 'warm_white') ? 'selected' : ''}>${m.zh} (${m.name})</option>`).join('')}
+            ${Object.values(WALL_MATERIALS).map((m) => `<option value="${m.id}" ${m.id === (rm.wallMaterial || 'warm_white') ? 'selected' : ''}>${this._tr(m.zh, m.name)}</option>`).join('')}
           </select>
         </div>
         <div class="row">
@@ -1976,11 +2082,11 @@ class HouseControlPanel extends HTMLElement {
           <label style="font-size:11px;color:var(--muted)">Z (m)<input class="ctrl" id="fz" type="number" step="0.05" value="${f.position[1]}"></label>
         </div>
         <div class="grid-3">
-          <label style="font-size:11px;color:var(--muted)">W<input class="ctrl" id="fw" type="number" step="0.05" value="${d.width}"></label>
-          <label style="font-size:11px;color:var(--muted)">D<input class="ctrl" id="fd" type="number" step="0.05" value="${d.depth}"></label>
-          <label style="font-size:11px;color:var(--muted)">H<input class="ctrl" id="fh" type="number" step="0.05" value="${d.height}"></label>
+          <label style="font-size:11px;color:var(--muted)">${this._tr('宽 (m)', 'Width (m)')}<input class="ctrl" id="fw" type="number" step="0.05" value="${d.width}"></label>
+          <label style="font-size:11px;color:var(--muted)">${this._tr('深 (m)', 'Depth (m)')}<input class="ctrl" id="fd" type="number" step="0.05" value="${d.depth}"></label>
+          <label style="font-size:11px;color:var(--muted)">${this._tr('高 (m)', 'Height (m)')}<input class="ctrl" id="fh" type="number" step="0.05" value="${d.height}"></label>
         </div>
-        <div class="field"><label>${this._tr('旋转', 'Rot')}</label><input class="ctrl" id="frot" type="number" step="15" value="${f.rotation ?? 0}"></div>
+        <div class="field"><label>${this._tr('旋转角度', 'Rotation (°)')}</label><input class="ctrl" id="frot" type="number" step="15" value="${f.rotation ?? 0}"></div>
         <div class="row">
           <button class="btn" id="rotMinus">-90°</button>
           <button class="btn" id="rotPlus">+90°</button>
@@ -1990,7 +2096,7 @@ class HouseControlPanel extends HTMLElement {
       `;
     }
 
-    const badge = val.valid ? `<span class="badge ok">✓ ${this._tr('校验通过', 'Valid')}</span>` : `<span class="badge err">${val.errorCount} ${this._tr('项错误', 'errors')}</span>`;
+    const badge = val.valid ? `<span class="badge ok">✓ ${this._tr('校验通过', 'Valid')}</span>` : `<span class="badge err">${val.errorCount} ${this._tr('项错误', val.errorCount === 1 ? 'error' : 'errors')}</span>`;
     const issuesHtml = [
       ...val.issues.map((i) => `<div class="issue ${i.severity}"><b>${esc(i.code)}</b>: ${esc(i.message)}<small>${esc(i.suggestion || '')}</small></div>`),
       ...uncertain.map((u) => `<div class="issue"><b>${this._tr('待确认', 'Uncertain')}</b>: ${esc(u.message)}</div>`),
@@ -2002,7 +2108,7 @@ class HouseControlPanel extends HTMLElement {
       <section class="card">
         <h3>${this._tr('模型概览', 'Summary')}</h3>
         <div class="stats">
-          <div class="stat"><b>${st.totalAreaM2}㎡</b><span>${this._tr('总面积', 'Area')}</span></div>
+          <div class="stat"><b>${st.totalAreaM2} m²</b><span>${this._tr('总面积', 'Area')}</span></div>
           <div class="stat"><b>${st.rooms}</b><span>${this._tr('房间', 'Rooms')}</span></div>
           <div class="stat"><b>${st.furniture}</b><span>${this._tr('家具', 'Items')}</span></div>
         </div>
@@ -2029,7 +2135,7 @@ class HouseControlPanel extends HTMLElement {
     if (body.querySelector('#discardBtn')) {
       body.querySelector('#discardBtn').onclick = () => {
         this._openConfirmModal({
-          title: this._tr('放弃未发布草稿', 'Discard Draft'),
+          title: this._tr('放弃未发布草稿', 'Discard draft'),
           message: this._tr(
             `放弃「${this._activePlanId}」的草稿？已发布的版本不受影响。`,
             `Discard the active draft for "${this._activePlanId}"? Your published plan will not be affected.`,
@@ -2066,7 +2172,7 @@ class HouseControlPanel extends HTMLElement {
     if (body.querySelector('#applyFurnBtn')) {
       body.querySelector('#rotMinus').onclick = () => this._controller.rotateFurniture(sel.object.id, { delta: -90 });
       body.querySelector('#rotPlus').onclick = () => this._controller.rotateFurniture(sel.object.id, { delta: 90 });
-      body.querySelector('#applyFurnBtn').onclick = () => applyFurnitureInputs(this._controller, sel.object.id, body);
+      body.querySelector('#applyFurnBtn').onclick = () => applyFurnitureInputs(this._controller, sel.object.id, body, this._zh());
       body.querySelector('#delObjBtn').onclick = () => this._controller.deleteSelected();
     }
   }
@@ -2134,7 +2240,7 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderRevisionsTab(body) {
-    const introHtml = `<div class="tab-intro">${this._tr('恢复旧版本会替换当前草稿。重新发布前，仪表板上的户型不会改变。', 'Browse saved snapshots and restore any previous revision back to draft.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('恢复旧版本会替换当前草稿。重新发布前，仪表板上的户型不会改变。', 'Restoring a version replaces the current draft. Your dashboard stays the same until you publish again.')}</div>`;
     if (!this._activePlanId) {
       body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('历史版本', 'Revisions')}</h3><p style="color:var(--muted);font-size:12px">${this._tr('请先选择一个已保存的户型。', 'Select a saved plan first.')}</p></section>`;
       return;
@@ -2146,7 +2252,7 @@ class HouseControlPanel extends HTMLElement {
       </div>
     `).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('还没有可恢复的版本。', 'No revisions yet.')}</div>`;
 
-    body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('历史版本', 'Revision History')}</h3>${rows}</section>`;
+    body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('历史版本', 'Version history')}</h3>${rows}</section>`;
     body.querySelectorAll('[data-restore]').forEach((btn) => {
       btn.onclick = async () => {
         const revId = btn.dataset.restore;
@@ -2166,14 +2272,14 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderToolsTab(body) {
-    const introHtml = `<div class="tab-intro">${this._tr('在俯视图中对照原图检查尺寸，也可以导入或导出户型文件。', 'Overlay your original floor plan locally to verify proportions, or import/export JSON & YAML.')}</div>`;
+    const introHtml = `<div class="tab-intro">${this._tr('在俯视图中对照原图检查尺寸，也可以导入或导出户型文件。', 'Check the scale against your floor plan image or import and export plan files.')}</div>`;
     body.innerHTML = `
       ${introHtml}
       <section class="card">
-        <h3>${this._tr('对照户型图', 'Local Floor Plan Underlay')}</h3>
-        <div style="font-size:12px;color:var(--muted)">${this._tr('选择原图，叠加到俯视图上核对墙体位置。图片只在当前浏览器中使用，不会上传。', 'Overlay your original floor plan image in Top View to verify accuracy. Stays 100% local in browser memory.')}</div>
+        <h3>${this._tr('对照户型图', 'Floor plan overlay')}</h3>
+        <div style="font-size:12px;color:var(--muted)">${this._tr('选择原图，叠加到俯视图上核对墙体位置。图片只在当前浏览器中使用，不会上传。', 'Choose an image to compare the walls in top view. The image stays in this browser.')}</div>
         <div class="row">
-          <button class="btn" id="pickUnderlayBtn">${this._tr('选择户型图片', 'Pick Image')}</button>
+          <button class="btn" id="pickUnderlayBtn">${this._tr('选择户型图片', 'Choose image')}</button>
           <button class="btn danger" id="clearUnderlayBtn" ${this._underlayUrl ? '' : 'disabled'}>${this._tr('清除底图', 'Clear')}</button>
           <input type="file" id="underlayInput" accept="image/*" hidden>
         </div>
@@ -2181,7 +2287,7 @@ class HouseControlPanel extends HTMLElement {
         <div class="field"><label>${this._tr('缩放', 'Scale')}</label><input type="range" id="underlaySc" min="0.4" max="2.0" step="0.02" value="${this._underlayScale}"></div>
       </section>
       <section class="card">
-        <h3>${this._tr('导入 / 导出', 'Import / Export')}</h3>
+        <h3>${this._tr('导入 / 导出', 'Import and export')}</h3>
         <div class="row">
           <button class="btn" id="importBtn">${this._tr('导入到草稿', 'Import')}</button>
           <button class="btn" id="exportJsonBtn">${this._tr('导出 JSON', 'Export JSON')}</button>

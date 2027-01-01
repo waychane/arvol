@@ -89,73 +89,73 @@ box-shadow:inset 1px 2px 2px var(--hc-metal-7),inset -1px -2px 2px #161a1d27,ins
 /* Fit more rows without shrinking the switches below a 44px tap target.
    Keep the dial stable when a room filter changes the number of lights. */
 @container hc (min-width:688px) and (min-height:590px) {
- #hc-switchboard .hc-control .hc-dimmer{max-width:min(100%,clamp(35cqh,100cqh - 440px,40cqh))}
- #hc-switchboard .hc-control .hc-list{display:flex;flex-direction:column}
- #hc-switchboard .hc-control .hc-list .hc-row{min-height:44px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-dimmer{max-width:min(100%,clamp(35cqh,100cqh - 440px,40cqh))}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list{display:flex;flex-direction:column}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-row{min-height:44px}
 }
 @container hc (max-width:687px) and ((min-height:421px) or (max-width:559px)) {
- #hc-switchboard .hc-control{flex-direction:row;align-items:center;justify-content:space-between;gap:3.1cqw;--inset:clamp(12px,4.6cqw,24px);padding:14px calc(var(--side) + var(--inset)) calc(14px + var(--safe-bottom,0px)) calc(var(--left) + var(--inset));box-shadow:0 -1px #2127270a}
- #hc-switchboard .hc-control .hc-device{width:45%;padding:0;align-self:center;display:flex;flex-direction:column;align-items:center;min-width:0}
- #hc-switchboard .hc-control .hc-choice{order:2;width:calc(100% + 20px);margin:8px -10px -6px}
- #hc-switchboard .hc-control .hc-choice button{min-width:36px;height:41px}
- #hc-switchboard .hc-control .hc-name{font-size:14px;white-space:nowrap}
- #hc-switchboard .hc-control .hc-dimmer{width:min(100%,195px,26cqh)}
- #hc-switchboard .hc-control .hc-measure{font-size:min(clamp(27px,8cqw,41px),5.3cqh)}
- #hc-switchboard .hc-control .hc-mainpower{bottom:-8%;height:40px}
- #hc-switchboard .hc-control .hc-mainpower svg{width:18px}
- #hc-switchboard .hc-control .hc-needle i{width:2.5px;left:calc(50% - 1.25px)}
- #hc-switchboard .hc-control .hc-channels{align-self:stretch;margin-left:1.1cqw;min-width:0;contain:size}
- #hc-switchboard .hc-control .hc-list-title{height:41px}
- #hc-switchboard .hc-control .hc-open{font-size:14px;font-weight:580}
- #hc-switchboard .hc-control .hc-open svg{display:block}
- #hc-switchboard .hc-control .hc-channel{font-size:13px;gap:4px}
- #hc-switchboard .hc-control .hc-measure.hc-text{font-size:12px}
- #hc-switchboard .hc-control .hc-list .hc-channel svg{display:none}
- #hc-switchboard .hc-control .hc-list .hc-channel .hc-reading{font-size:12px}
- #hc-switchboard .hc-control .hc-list .hc-toggle{width:40px}
- #hc-switchboard .hc-control .hc-list .hc-toggle i{width:32px;height:20px}
- #hc-switchboard .hc-control .hc-list .hc-toggle i:after{width:16px;height:16px}
- #hc-switchboard .hc-control .hc-list .hc-toggle[aria-checked=true] i:after{transform:translateX(12px)}
- #hc-switchboard .hc-control .hc-row{height:clamp(44px,7.8cqh,55px);gap:1px}
- #hc-switchboard .hc-control .hc-tray .hc-channel{gap:12px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)){flex-direction:row;align-items:center;justify-content:space-between;gap:3.1cqw;--inset:clamp(12px,4.6cqw,24px);padding:14px calc(var(--side) + var(--inset)) calc(14px + var(--safe-bottom,0px)) calc(var(--left) + var(--inset));box-shadow:0 -1px #2127270a}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-device{width:45%;padding:0;align-self:center;display:flex;flex-direction:column;align-items:center;min-width:0}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-choice{order:2;width:calc(100% + 20px);margin:8px -10px -6px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-choice button{min-width:36px;height:41px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-name{font-size:14px;white-space:nowrap}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-dimmer{width:min(100%,195px,26cqh)}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-measure{font-size:min(clamp(27px,8cqw,41px),5.3cqh)}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-mainpower{bottom:-8%;height:40px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-mainpower svg{width:18px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-needle i{width:2.5px;left:calc(50% - 1.25px)}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-channels{align-self:stretch;margin-left:1.1cqw;min-width:0;contain:size}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list-title{height:41px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-open{font-size:14px;font-weight:580}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-open svg{display:block}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-channel{font-size:13px;gap:4px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-measure.hc-text{font-size:12px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-channel svg{display:none}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-channel .hc-reading{font-size:12px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-toggle{width:40px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-toggle i{width:32px;height:20px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-toggle i:after{width:16px;height:16px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-toggle[aria-checked=true] i:after{transform:translateX(12px)}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-row{height:clamp(44px,7.8cqh,55px);gap:1px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-tray .hc-channel{gap:12px}
 }
 @container hc (max-width:355px){
- #hc-switchboard .hc-control .hc-device{width:43%}
- #hc-switchboard .hc-control .hc-mainpower{bottom:-10%;height:36px}
- #hc-switchboard .hc-control .hc-name{font-size:13px}
- #hc-switchboard .hc-control .hc-choice button{min-width:32px}
- #hc-switchboard .hc-control .hc-list .hc-channel{letter-spacing:-.02em;font-size:12.5px}
- #hc-switchboard .hc-control .hc-open{gap:3px;font-size:13px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-device{width:43%}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-mainpower{bottom:-10%;height:36px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-name{font-size:13px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-choice button{min-width:32px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list .hc-channel{letter-spacing:-.02em;font-size:12.5px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-open{gap:3px;font-size:13px}
 }
 
 @container hc (max-height:525px) {
- #hc-switchboard .hc-control{padding-top:calc(4px + var(--safe-top,0px));padding-bottom:calc(5px + var(--safe-bottom,0px))}
- #hc-switchboard .hc-control .hc-choice{margin-top:0;margin-bottom:0}
- #hc-switchboard .hc-control .hc-device{padding-bottom:0}
- #hc-switchboard .hc-control .hc-mainpower{bottom:-8%;height:39px}
- #hc-switchboard .hc-control .hc-mainpower svg{width:17px}
- #hc-switchboard .hc-control .hc-list-title{height:42px}
- #hc-switchboard .hc-control .hc-row{height:44px}
- #hc-switchboard .hc-control .hc-measure.hc-text{font-size:12px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)){padding-top:calc(4px + var(--safe-top,0px));padding-bottom:calc(5px + var(--safe-bottom,0px))}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-choice{margin-top:0;margin-bottom:0}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-device{padding-bottom:0}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-mainpower{bottom:-8%;height:39px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-mainpower svg{width:17px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list-title{height:42px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-row{height:44px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-measure.hc-text{font-size:12px}
 }
 @container hc (max-height:420px) and (min-width:560px) {
- #hc-switchboard .hc-control{--inset:14px}
- #hc-switchboard .hc-control .hc-name{font-size:14px}
- #hc-switchboard .hc-control .hc-device{flex:1;justify-content:center;min-height:0}
- #hc-switchboard .hc-control .hc-dimmer{width:min(43cqh,calc(100cqh - var(--safe-top,0px) - var(--safe-bottom,0px) - 113px))}
- #hc-switchboard .hc-control .hc-channels{flex:none}
- #hc-switchboard .hc-control .hc-list{display:none}
- #hc-switchboard .hc-control .hc-list-title{justify-content:center;border-top:1px solid var(--stroke);border-bottom:none}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)){--inset:14px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-name{font-size:14px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-device{flex:1;justify-content:center;min-height:0}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-dimmer{width:min(43cqh,calc(100cqh - var(--safe-top,0px) - var(--safe-bottom,0px) - 113px))}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-channels{flex:none}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list{display:none}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-list-title{justify-content:center;border-top:1px solid var(--stroke);border-bottom:none}
 }
 @container hc (max-height:420px) and (max-width:559px) {
- #hc-switchboard .hc-control{padding-top:4px;padding-bottom:calc(12px + var(--safe-bottom,0px))}
- #hc-switchboard .hc-control .hc-device{width:100%;flex-direction:row;justify-content:space-between}
- #hc-switchboard .hc-control .hc-choice{order:0;width:auto;flex:1;margin:0 6px 0 -6px}
- #hc-switchboard .hc-control .hc-dimmer{width:90px;flex:none}
- #hc-switchboard .hc-control .hc-name{font-size:13px}
- #hc-switchboard .hc-control .hc-choice button{min-width:32px}
- #hc-switchboard .hc-control .hc-measure{font-size:18px}
- #hc-switchboard .hc-control .hc-measure.hc-text{font-size:10px}
- #hc-switchboard .hc-control .hc-mainpower{bottom:-12%;height:36px}
- #hc-switchboard .hc-control .hc-channels{display:none}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)){padding-top:4px;padding-bottom:calc(12px + var(--safe-bottom,0px))}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-device{width:100%;flex-direction:row;justify-content:space-between}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-choice{order:0;width:auto;flex:1;margin:0 6px 0 -6px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-dimmer{width:90px;flex:none}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-name{font-size:13px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-choice button{min-width:32px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-measure{font-size:18px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-measure.hc-text{font-size:10px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-mainpower{bottom:-12%;height:36px}
+ #hc-switchboard .hc-control:where(:not(.hc-group-control)) .hc-channels{display:none}
 }

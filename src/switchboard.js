@@ -9,7 +9,13 @@ const icons = {
  close:'<path d="M6 6l12 12M6 18 18 6"/>',plus:'<path d="M4 12h16M12 4v16"/>',minus:'<path d="M4 12h16"/>',
  relax:'<path d="M5 11V8q0-4 4-4h6q4 0 4 4v3M4 19v2m16-2v2M2 12a2 2 0 0 1 4 0v2h12v-2a2 2 0 1 1 4 0v4q0 3-3 3H5q-3 0-3-3z"/>',
  meal:'<path d="M4 3v6q0 2 3 2t3-2V3M7 3v18M19 21V3c-2 0-4 4-4 9h4"/>',
- bed:'<path d="M7 4h10l2.7 10.5H4.3ZM12 14.5V21m-4.5 0h9m0-6.5V18"/>',
+ bed:'<path d="M2 20v-7q0-2 2-2h16q2 0 2 2v7M2 17h20M4 11V6q0-2 2-2h12q2 0 2 2v5M6 11V8h5v3m2 0V8h5v3"/>',
+ wardrobe:'<path d="M4 21V3h16v18H4Zm8-18v18m-3-10v2m6-2v2"/>',
+ study:'<path d="M3 4q5-1.5 9 1.4Q16 2.5 21 4v15q-5-1.5-9 1-4-2.5-9-1Zm9 1.4V20"/>',
+ desk:'<path d="M3 4h18v13H3zM8 21h8m-4-4v4"/>',
+ grid:'<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
+ pins:'<path d="M4 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M15 8a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M8 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0"/>',
+ back:'<path d="m15 5-7 7 7 7"/>',
  work:'<path d="m9 3 6 0 3 7H6ZM12 10v11m-4 0h8"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   more: '<g stroke-width="3.4"><path d="M5 12h.01m7 0h.01m7 0h.01"/></g>',
@@ -31,7 +37,9 @@ function roomIcon(room) {
   if (/living|lounge|起居|客厅/i.test(text)) return 'relax';
   if (/dining|kitchen|餐|厨/i.test(text)) return 'meal';
   if (/bed|卧/i.test(text)) return 'bed';
-  if (/study|office|书房|工作/i.test(text)) return 'work';
+  if (/study|书房/i.test(text)) return 'study';
+  if (/office|studio|工作/i.test(text)) return 'desk';
+  if (/wardrobe|closet|cloakroom|衣帽/i.test(text)) return 'wardrobe';
   return 'room';
 }
 
@@ -47,10 +55,11 @@ function compass() {
 // All model and HA strings go through textContent, Option or setAttribute.
 // The same control surface is mounted in the sidebar and in saved-plan cards.
 export function createSwitchboard(container, actions) {
-  const tr = (zh, en) => actions.chinese ? zh : en;
+  let chinese = actions.chinese;
+  const grouped = Boolean(actions.onGroup);
+  const tr = (zh, en) => chinese ? zh : en;
   const root = document.createElement('div');
   root.id = 'hc-switchboard';
-  root.lang = tr('zh-CN', 'en');
   root.innerHTML = `<style></style>
     <div class="hc-product">
       <section class="hc-home">
@@ -69,24 +78,28 @@ export function createSwitchboard(container, actions) {
             <button type="button" class="hc-more" aria-expanded="false">${icon('more')}</button>
           </div>
           <div class="hc-options" hidden>
-            <button type="button" class="hc-edit">${icon('edit')}${tr('编辑户型', 'Edit floor plan')}</button>
-            <button type="button" class="hc-library-btn">${icon('home')}${tr('我的户型', 'My plans')}</button>
-            <button type="button" class="hc-progress">${tr('配置进度', 'Setup')}</button>
-            <button type="button" class="hc-template">${tr('以南窗为模板', 'Use Southlight')}</button>
-            <button type="button" class="hc-show-lights">${tr('全部灯光', 'All lights')}</button>
+            <button type="button" class="hc-edit">${icon('edit')}<span></span></button>
+            <button type="button" class="hc-library-btn">${icon('home')}<span></span></button>
+            <button type="button" class="hc-progress"></button>
+            <button type="button" class="hc-template"></button>
+            <button type="button" class="hc-show-lights"></button>
             <button type="button" class="hc-rail"></button>
           </div>
         </header>
         <section class="hc-field">
-          <div class="hc-render"><div class="hc-points"></div></div>
+          <div class="hc-render">
+            <svg class="hc-guides" aria-hidden="true"><path/></svg>
+            <div class="hc-points"></div>
+          </div>
           <div class="hc-corners">
             <button type="button" class="hc-north">${compass()}</button>
+            <button type="button" class="hc-layer" hidden><span></span></button>
             <div class="hc-zoom">
               <button type="button" class="hc-out">${icon('minus')}</button>
               <button type="button" class="hc-in">${icon('plus')}</button>
             </div>
           </div>
-          <span class="hc-fallback" hidden>${tr('无法显示三维户型，请检查 WebGL 2 支持。', '3D view unavailable. Check WebGL 2 support.')}</span>
+          <span class="hc-fallback" hidden></span>
         </section>
         <nav class="hc-nav">
           <select class="hc-floor" hidden></select>
@@ -111,26 +124,61 @@ export function createSwitchboard(container, actions) {
   const floor = q('.hc-floor');
   const expand = q('.hc-expand');
   const pinById = new Map();
+  const layer = q('.hc-layer');
+  const guides = q('.hc-guides path');
+  const heading = q('.hc-title h2');
+  const status = q('.hc-status');
+  const picker = document.createElement('button');
+  const overview = document.createElement('button');
+  if (grouped) {
+    product.classList.add('hc-groups');
+    // Keep changing plans distinct from choosing a room within a plan.
+    options.prepend(plan);
+    picker.type = overview.type = 'button';
+    picker.className = 'hc-picker';
+    overview.className = 'hc-overview';
+    heading.append(picker);
+    status.before(overview);
+    overview.append(status);
+    picker.onclick = () => controls.showRooms(picker);
+    overview.onclick = () => controls.showList(overview);
+  }
   const label = (el, text) => {
     el.setAttribute('aria-label', text);
     el.title = text;
   };
-  label(q('.hc-control'), tr('灯光调节', 'Light controls'));
-  label(q('.hc-nav'), tr('选择房间', 'Select a room'));
-  label(canvas, tr('三维户型，可拖动旋转或双指缩放', '3D floor plan. Drag to rotate or pinch to zoom'));
-  label(more, tr('更多工具', 'More tools'));
-  label(plan, tr('切换户型', 'Switch floor plan'));
-  label(floor, tr('楼层', 'Floor'));
-  label(q('.hc-menu'), tr('菜单', 'Menu'));
-  label(q('.hc-north'), tr('重置视角', 'Reset view'));
-  label(q('.hc-in'), tr('放大', 'Zoom in'));
-  label(q('.hc-out'), tr('缩小', 'Zoom out'));
-  label(q('[data-view="isometric"]'), tr('立体视图', '3D view'));
-  label(q('[data-view="top"]'), tr('平面视图', 'Top view'));
+  function translateLabels() {
+    root.lang = tr('zh-CN', 'en');
+    q('.hc-edit span').textContent = tr('编辑户型', 'Edit floor plan');
+    q('.hc-library-btn span').textContent = tr('我的户型', 'My plans');
+    q('.hc-progress').textContent = tr('配置进度', 'Setup');
+    q('.hc-template').textContent = tr('以南窗为模板', 'Use Southlight');
+    q('.hc-show-lights').textContent = tr('全部灯光', 'All lights');
+    q('.hc-fallback').textContent = tr('无法显示三维户型，请检查 WebGL 2 支持。', '3D view unavailable. Check WebGL 2 support.');
+    label(q('.hc-nav'), tr('选择房间', 'Select a room'));
+    label(canvas, tr('三维户型，可拖动旋转或双指缩放', '3D floor plan. Drag to rotate or pinch to zoom'));
+    label(more, tr('更多工具', 'More tools'));
+    label(plan, tr('切换户型', 'Switch floor plan'));
+    label(floor, tr('楼层', 'Floor'));
+    label(q('.hc-menu'), tr('菜单', 'Menu'));
+    label(q('.hc-north'), tr('重置视角', 'Reset view'));
+    label(q('.hc-in'), tr('放大', 'Zoom in'));
+    label(q('.hc-out'), tr('缩小', 'Zoom out'));
+    label(q('[data-view="isometric"]'), tr('立体视图', '3D view'));
+    label(q('[data-view="top"]'), tr('平面视图', 'Top view'));
+    if (grouped) {
+      q('[data-view="isometric"]').textContent = '3D';
+      q('[data-view="top"]').textContent = tr('俯视', 'Top');
+    }
+  }
+  translateLabels();
 
   let state = { lights: [] };
   let selection = null;
   let projection = [];
+  let roomProjection = [];
+  let showRooms = true;
+  let tags = false;
   let azimuth = 0;
   let expanded = false;
   let roomKey;
@@ -140,10 +188,14 @@ export function createSwitchboard(container, actions) {
   const controls = createConsole(q('.hc-control'), {
     chinese: actions.chinese,
     onSelect: selectLight,
+    onRoom: selectRoom,
+    roomIcon: room => icon(roomIcon(room)),
+    onGroup: actions.onGroup,
     onSend: (id, value) => actions.onSend(id, value ?? undefined),
   });
 
   function setExpanded(active) {
+    if (Boolean(active) !== expanded) controls.cancel();
     expanded = Boolean(active);
     product.classList.toggle('hc-expanded', expanded);
     expand.setAttribute('aria-pressed', String(expanded));
@@ -162,7 +214,7 @@ export function createSwitchboard(container, actions) {
   root.addEventListener('focusout', e => {
     if (!root.contains(e.relatedTarget)) setMenu(false);
   });
-  options.onclick = () => setMenu(false);
+  options.onclick = e => { if (e.target !== plan) setMenu(false); };
   root.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     if (!options.hidden) { setMenu(false); more.focus(); }
@@ -188,76 +240,202 @@ export function createSwitchboard(container, actions) {
   expand.onclick = () => actions.onExpand(!expanded);
   floor.onchange = () => actions.onFloor(floor.value);
   plan.onchange = () => {
+    setMenu(false);
     const id = plan.value;
     plan.value = state.planId;
     actions.onPlan?.(id);
   };
 
+
+  function selectRoom(id) {
+    controls.cancel();
+    selection = null;
+    actions.onRoom(id || null);
+  }
+
   function selectLight(id) {
-    if (disposed || !state.lights.some(l => l.id === id)) return;
+    if (disposed) return;
+    if (grouped && !id) {
+      selection = null;
+      refreshLights();
+      return;
+    }
+    if (state.groups) {
+      // Cross-room aliases may refer to a different anchor than the first
+      // representative of this circuit in the all-home list.
+      const room = state.groups.rooms.find(r => r.lights.some(l => l.id === id));
+      if (!room) return;
+      if (room.id !== state.roomId) selectRoom(room.id);
+    }
+    if (!state.lights.some(l => l.id === id)) return;
     selection = id;
     refreshLights();
   }
 
-  function refreshLights() {
-    const lights = state.lights;
-    if (!lights.some(l => l.id === selection)) {
-      selection = (lights.find(l => l.available && l.on) || lights.find(l => l.available) || lights[0])?.id ?? null;
+  layer.onclick = () => {
+    if (selection) selectLight(null);
+    else if (state.roomId) selectRoom(null);
+    else {
+      showRooms = !showRooms;
+      refreshLights();
     }
-    controls.update(lights, selection);
-    for (const [id, pin] of pinById) {
-      if (!lights.some(l => l.id === id)) { pin.remove(); pinById.delete(id); }
-    }
-    for (const light of lights) {
-      let pin = pinById.get(light.id);
-      if (!pin) {
-        pin = document.createElement('button');
-        pin.className = 'hc-pin';
-        pin.type = 'button';
-        pin.hidden = true;
-        pin.append(document.createElement('i'));
-        pin.onclick = () => selectLight(light.id);
-        pins.append(pin);
-        pinById.set(light.id, pin);
-      }
-      label(pin, light.name);
-      pin.dataset.lit = String(light.on && light.available);
-      pin.setAttribute('aria-pressed', String(light.id === selection));
-    }
-    project(projection, azimuth);
+  };
+
+  const lit = items => items.reduce((n, light) => n + Number(light.on && light.available), 0);
+  const countLabel = n => tr(n + ' 盏灯亮着', n === 1 ? '1 light on' : n + ' lights on');
+
+  function roomStatus(room) {
+    const count = lit(room.lights);
+    const offline = room.lights.filter(l => !l.available).length;
+    const text = count ? countLabel(count) : room.lights.length === offline
+      ? tr('灯具离线', 'Offline') : tr('已关灯', 'Off');
+    return offline && offline < room.lights.length ? text + tr('，' + offline + ' 盏离线', ', ' + offline + ' offline') : text;
   }
 
-  // Skip crowded markers instead of placing a button over a different fixture.
-  // All lights remain accessible from the list at any zoom.
-  function project(points, degrees) {
-    if (disposed) return;
-    projection = points;
-    azimuth = degrees;
-    rose.setAttribute('transform', `rotate(${-degrees} 24 24)`);
-    if (!pinById.size || !render.clientWidth) return;
-    const width = render.clientWidth, height = render.clientHeight;
-    // The 3D surface can extend under a system rail. Keep touch targets
-    // inside the same usable column as the header and room strip.
-    const bounds = render.getBoundingClientRect();
-    const nav = rooms.parentElement.getBoundingClientRect();
-    const minX = Math.max(22, nav.left - bounds.left);
-    const maxX = Math.min(width - 22, nav.right - bounds.left);
-    const byId = new Map(points.map(p => [p.id, p]));
-    const placed = [];
-    const ordered = [selection, ...pinById.keys()];
-    for (const id of new Set(ordered)) {
-      const pin = pinById.get(id);
-      if (!pin) continue;
-      const point = byId.get(id);
-      const x = point?.x * width, y = point?.y * height;
-      pin.hidden = !(x >= minX && x <= maxX && y >= 22 && y <= height - 22) ||
-        placed.some(p => Math.abs(p.x - x) < 43 && Math.abs(p.y - y) < 43);
-      if (!pin.hidden) {
-        placed.push({ x, y });
-        pin.style.left = x + 'px';
-        pin.style.top = y + 'px';
+  function homeStatus(groups) {
+    const n = lit(groups.lights);
+    const offline = groups.lights.filter(l => !l.available).length;
+    if (n) {
+      if (state.roomId || state.floors.length > 1) return tr('全屋 ' + countLabel(n), n + ' on in total');
+      const roomsOn = groups.rooms.filter(r => lit(r.lights)).length;
+      return tr(roomsOn + ' 个房间亮着灯', roomsOn === 1 ? '1 room lit' : roomsOn + ' rooms lit');
+    }
+    if (offline === groups.lights.length) return tr('灯具离线', 'Lights offline');
+    if (offline) return tr('已关灯，另有 ' + offline + ' 盏离线', 'Off, ' + offline + ' offline');
+    return tr('全屋灯光已关', 'All lights off');
+  }
+
+  function refreshLights() {
+    const { groups, lights, roomId } = state;
+    if (!lights.some(l => l.id === selection)) {
+      selection = grouped ? null : (lights.find(l => l.available && l.on) || lights.find(l => l.available) || lights[0])?.id ?? null;
+    }
+    const scope = roomId ? groups?.rooms.find(r => r.id === roomId) : groups;
+    controls.update(scope?.lights || lights, selection, groups, roomId, state.floors.length > 1);
+
+    const nextTags = Boolean(groups && !roomId && showRooms);
+    if (nextTags !== tags) {
+      pins.replaceChildren();
+      pinById.clear();
+      tags = nextTags;
+    }
+    layer.hidden = !groups || (!roomId && !lights.length);
+    if (!layer.hidden) {
+      const kind = selection ? 'back' : roomId ? 'home' : tags ? 'pins' : 'grid';
+      if (layer.dataset.icon !== kind) {
+        layer.dataset.icon = kind;
+        layer.innerHTML = icon(kind) + '<span></span>';
+      }
+      layer.lastElementChild.textContent = selection ? tr('房间总控', 'Room controls') : roomId
+        ? tr('全屋', 'Home') : tags ? tr('显示灯位', 'Show lights') : tr('显示房间', 'Show rooms');
+    }
+
+    // Show a pin for each room's representative of a shared circuit. Actual
+    // group commands still use the controller's deduplicated target list.
+    const markers = !groups || roomId ? lights : tags
+      ? groups.rooms.filter(r => r.lights.length) : groups.rooms.flatMap(r => r.lights);
+    const ids = new Set(markers.map(m => m.id));
+    for (const [id, pin] of pinById) {
+      if (!ids.has(id)) { pin.remove(); pinById.delete(id); }
+    }
+    for (const item of markers) {
+      const { id, name } = item;
+      let pin = pinById.get(id);
+      if (!pin) {
+        pin = document.createElement('button');
+        pin.className = tags ? 'hc-tag' : 'hc-pin';
+        pin.type = 'button';
+        pin.hidden = true;
+        pin.innerHTML = tags ? '<i></i><span></span><small></small>' : '<i></i><span hidden></span>';
+        pin.onclick = tags ? () => selectRoom(id) : () => selectLight(id);
+        pins.append(pin);
+        pinById.set(id, pin);
+      }
+      const caption = pin.querySelector('span');
+      if (caption.textContent !== name) caption.textContent = name;
+      if (tags) {
+        const n = lit(item.lights);
+        pin.dataset.lit = String(n > 0);
+        pin.lastElementChild.textContent = n || '';
+        label(pin, name + tr('，', ', ') + roomStatus(item));
+      } else {
+        caption.hidden = !groups || !roomId;
+        pin.dataset.lit = String(item.on && item.available);
+        pin.dataset.offline = String(!item.available);
+        pin.setAttribute('aria-pressed', String(id === selection));
+        const level = !item.available ? tr('离线', 'Offline') : !item.on ? tr('已关', 'Off')
+          : item.dimmable ? item.percent + '%' : tr('已开', 'On');
+        label(pin, groups ? name + ' / ' + level : name);
       }
     }
+    project(projection, azimuth, roomProjection);
+  }
+
+  // Try the projected point first. When tags would collide, offset the
+  // nearest label and connect it to its original point. Cap candidates per
+  // item; the room picker and list remain available even at extreme zoom.
+  function project(points, degrees, roomPoints = []) {
+    if (disposed) return;
+    projection = points;
+    roomProjection = roomPoints;
+    azimuth = degrees;
+    rose.setAttribute('transform', `rotate(${-degrees} 24 24)`);
+    if (!pinById.size) {
+      guides.removeAttribute('d');
+      return;
+    }
+    const width = render.clientWidth, height = render.clientHeight;
+    if (!width || !height) return;
+    const bounds = render.getBoundingClientRect();
+    const nav = rooms.parentElement.getBoundingClientRect();
+    const left = Math.max(0, nav.left - bounds.left);
+    const right = Math.min(width, nav.right - bounds.left);
+    const bottom = layer.hidden ? height : Math.max(0, layer.getBoundingClientRect().top - bounds.top - 3);
+    const byId = new Map((tags ? roomPoints : points).map(p => [p.id, p]));
+    const items = [];
+    for (const [id, pin] of pinById) {
+      const p = byId.get(id);
+      if (!p || !(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) {
+        pin.hidden = true;
+        continue;
+      }
+      if (pin.hidden) pin.hidden = false;
+      const item = { pin, x: p.x * width, y: p.y * height };
+      if (id === selection) items.unshift(item);
+      else items.push(item);
+    }
+    const named = !tags && grouped && state.roomId;
+    for (const item of items) {
+      const { pin } = item;
+      item.w = named ? Math.max(pin.offsetWidth, pin.lastElementChild.offsetWidth) : pin.offsetWidth;
+      item.h = pin.offsetHeight;
+    }
+    const placed = [];
+    let path = '';
+    for (const { pin, x, y, w, h } of items) {
+      const low = left + w / 2, high = right - w / 2;
+      const top = h / 2, base = bottom - h / 2 - (named ? 20 : 0);
+      const offsets = tags || named ? [0, -1, 1, -2, 2] : [0];
+      let placedHere = false;
+      if (low <= high && top <= base) {
+        for (const step of offsets) {
+          const cx = Math.min(high, Math.max(low, x));
+          const cy = Math.min(base, Math.max(top, y + step * (h + (named ? 22 : 4))));
+          const distance = Math.hypot(cx - x, cy - y);
+          if (distance > (tags || named ? 90 : 1)) continue;
+          if (placed.some(p => Math.abs(cx - p.x) < (w + p.w) / 2 + 3 &&
+              Math.abs(cy - p.y) < (h + p.h) / 2 + (named ? 22 : 3))) continue;
+          placed.push({ x: cx, y: cy, w, h });
+          if (distance > 9) path += `M${x} ${y}L${cx} ${cy}`;
+          pin.style.left = cx + 'px';
+          pin.style.top = cy + 'px';
+          placedHere = true;
+          break;
+        }
+      }
+      if (!placedHere) pin.hidden = true;
+    }
+    if (guides.getAttribute('d') !== path) guides.setAttribute('d', path);
   }
 
   function revealRoom() {
@@ -270,9 +448,13 @@ export function createSwitchboard(container, actions) {
   }
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(revealRoom);
+    frame = requestAnimationFrame(() => {
+      revealRoom();
+      project(projection, azimuth, roomProjection);
+    });
   });
   observer.observe(rooms);
+  observer.observe(render);
   function setOptions(select, items, value) {
     const key = JSON.stringify(items.map(o => [o.id, o.name]));
     if (select.dataset.items !== key) {
@@ -285,21 +467,35 @@ export function createSwitchboard(container, actions) {
 
   function update(next) {
     if (disposed) return;
-    if (state.planId !== next.planId) controls.resetBindings();
     if (state.planId !== next.planId || state.floorId !== next.floorId) {
+      resetBindings();
+      showRooms = true;
+      if (!grouped) controls.update([], null);
+    } else if (grouped && state.roomId !== next.roomId) {
+      controls.cancel();
       selection = null;
-      controls.update([], null);
     }
     state = next;
-    product.classList.toggle('hc-empty-plan', !state.lights.length);
-    expand.hidden = !actions.onExpand || !state.lights.length;
-    q('.hc-show-lights').hidden = !state.lights.length;
+    const groups = state.groups;
+    const hasLights = Boolean((groups?.lights || state.lights).length);
+    product.classList.toggle('hc-empty-plan', !hasLights);
+    expand.hidden = !actions.onExpand || !hasLights;
+    q('.hc-show-lights').hidden = !hasLights;
     const dark = state.theme === 'night';
     root.dataset.theme = state.theme;
     root.classList.toggle('dark', dark);
-    q('.hc-title h2').textContent = state.title;
-    q('.hc-title h2').title = state.title;
-    q('.hc-status').textContent = state.status || '';
+    const active = groups?.rooms.find(r => r.id === state.roomId);
+    if (grouped) {
+      picker.textContent = active?.name || state.title;
+      picker.disabled = !hasLights;
+      overview.disabled = !hasLights;
+      label(picker, picker.textContent + tr('，选择房间', ', choose a room'));
+    } else {
+      heading.textContent = state.title;
+      heading.title = state.title;
+    }
+    status.textContent = groups && hasLights ? homeStatus(groups) : state.status || '';
+    if (grouped) label(overview, status.textContent + tr('，查看全屋灯光', ', see all lights'));
     q('.hc-hint').textContent = state.hint || '';
     q('.hc-edit').hidden = !state.canEdit;
     q('.hc-rail').hidden = !actions.onRail;
@@ -307,15 +503,17 @@ export function createSwitchboard(container, actions) {
     q('.hc-library-btn').hidden = !actions.onLibrary;
     q('.hc-progress').hidden = !actions.onGuide || !state.saved;
     q('.hc-template').hidden = !actions.onTemplate || state.saved;
-    more.classList.toggle('hc-lights-only', !actions.onLibrary && !state.canEdit);
-    more.hidden = !actions.onLibrary && !state.canEdit && !state.lights.length;
+    const hasMenu = actions.onLibrary || state.canEdit || (grouped && state.plans?.length > 1);
+    more.classList.toggle('hc-lights-only', !hasMenu);
+    more.hidden = !hasMenu && !hasLights;
     q('.hc-theme').innerHTML = icon(dark ? 'day' : 'moon');
     label(q('.hc-theme'), dark ? tr('浅色外观', 'Light theme') : tr('深色外观', 'Dark theme'));
     for (const el of root.querySelectorAll('[data-view]')) el.setAttribute('aria-pressed', String(state.view === el.dataset.view));
     setExpanded(state.expanded);
     setOptions(plan, state.plans || [], state.planId);
     setOptions(floor, state.floors, state.floorId);
-    const list = [null, ...state.rooms];
+    const byRoom = new Map(groups?.rooms.map(r => [r.id, r]));
+    const list = [null, ...state.rooms.filter(r => !groups || !hasLights || r.id === state.roomId || byRoom.get(r.id)?.lights.length)];
     const key = JSON.stringify(list.map(r => [r?.id, r?.name, r?.type]));
     if (key !== roomKey) {
       roomKey = key;
@@ -323,24 +521,46 @@ export function createSwitchboard(container, actions) {
         const button = document.createElement('button');
         button.type = 'button';
         button.innerHTML = icon(roomIcon(r));
-        const title = r ? r.name || r.id : tr('全部', 'All');
+        const title = r ? r.name || r.id : grouped ? tr('全屋', 'Home') : tr('全部', 'All');
         const name = document.createElement('span');
         name.textContent = title;
         button.title = title;
         button.append(name);
-        button.onclick = () => actions.onRoom(r?.id ?? null);
+        if (grouped) button.append(document.createElement('sup'));
+        button.onclick = () => selectRoom(r?.id ?? null);
         return button;
       }));
     }
     for (const [i, button] of Array.from(rooms.children).entries()) {
       button.setAttribute('aria-pressed', String((list[i]?.id ?? null) === (state.roomId ?? null)));
+      if (grouped) {
+        const room = byRoom.get(list[i]?.id);
+        const n = room && lit(room.lights);
+        button.lastElementChild.textContent = n || '';
+        const info = room?.lights.length ? roomStatus(room) : !i ? status.textContent : tr('未绑定灯具', 'No lights linked');
+        button.setAttribute('aria-label', button.title + tr('，', ', ') + info);
+      }
     }
     revealRoom();
     refreshLights();
   }
 
+  function resetBindings() {
+    controls.resetBindings();
+    selection = null;
+  }
+
   return {
-    canvas, update, project, selectLight, setExpanded, cancelAdjustment: controls.cancel, resetBindings: controls.resetBindings,
+    canvas, update, project, selectLight, setExpanded,
+    setLanguage(nextChinese) {
+      if (chinese === nextChinese || disposed) return;
+      chinese = nextChinese;
+      translateLabels();
+      controls.setLanguage(chinese);
+      roomKey = undefined;
+      if (state.rooms) update(state);
+    },
+    cancelAdjustment: controls.cancel, resetBindings,
     setUnavailable(value) {
       q('.hc-fallback').hidden = !value;
       q('.hc-corners').hidden = render.hidden = Boolean(value);

@@ -10,6 +10,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isChinese } from '../src/locale.js';
 import { SCHEMA_VERSION } from '../src/model/constants.js';
 import { summarizePlan } from '../src/model/operations.js';
 import { validateFloorPlan } from '../src/model/validation.js';
@@ -127,7 +128,7 @@ export class FloorPlanStore {
     return null;
   }
 
-  createPlan({ id, name, height = 2.8, floorName = '一层', theme = 'natural', asDraft = true } = {}) {
+  createPlan({ id, name, height = 2.8, floorName, language, theme = 'natural', asDraft = true } = {}) {
     assertSafeId(id);
     if (!asDraft) throw new Error('Create a draft first, then use publish_plan with confirm: true.');
     if (existsSync(this._pubPath(id)) || existsSync(this._draftPath(id))) {
@@ -150,7 +151,7 @@ export class FloorPlanStore {
       camera: { azimuth: 32, elevation: 48, mode: 'isometric' },
       floors: [{
         id: 'floor_1',
-        name: floorName,
+        name: floorName ?? (isChinese(language || Intl.DateTimeFormat().resolvedOptions().locale) ? '一层' : 'Main floor'),
         levelIndex: 0,
         height,
         rooms: [],

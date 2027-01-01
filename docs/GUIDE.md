@@ -22,6 +22,10 @@ https://github.com/waychane/arvol
 
 ## Opening Studio
 
+Studio and dashboard cards follow each person’s Home Assistant language. Chinese locales use Simplified Chinese. All other locales use English. Your own plan, room and light names stay as entered.
+
+To keep a card in English, select **Language → English** in the card editor or add `language: en` to the card YAML. Choose **Follow Home Assistant** to return to automatic selection.
+
 A link to a specific plan opens that plan. Otherwise Studio checks for a default saved for your Home Assistant account in this browser. Set or remove it in **My plans → …**.
 
 | With no saved default | What opens |
@@ -43,7 +47,7 @@ To turn a drawing into a draft, use an AI client that can inspect images and cal
 
 1. In **Settings → Devices & services**, add Home Assistant’s **Model Context Protocol Server**. Select **Arvol** in its LLM API settings.
 2. Connect the client to that server. Check that it can see `house_control__get_guide`. Creating or changing a draft requires an administrator account.
-3. In Studio, select **Create with AI → Copy Prompt**. Send the prompt and drawing to the client. Include a known wall length if the drawing has no measurements.
+3. In Studio, select **Create with AI → Copy prompt**. Send the prompt and drawing to the client. Include a known wall length if the drawing has no measurements.
 4. Open **My plans → Setup progress** to review the draft. Check estimated dimensions and uncertain rooms before approving publication. Confirm light bindings in Studio.
 
 The AI service you choose receives anything you send it. Its tools can read floor, area and entity information from Home Assistant. The demo, template, file import and manual edits work without AI.
@@ -87,7 +91,12 @@ Select **Add to dashboard**, pick an editable dashboard and view, then set the i
 
 ### Using the controls
 
-Select a marker or light name. Use the power button or a list switch to toggle a light. For dimmable lights, release the dial to send the brightness setting. Select a room to filter the lights or **All** to return to the whole floor. The compass resets the camera. Use the toolbar to switch between 3D and top view, or between natural and night appearance.
+- **Home** controls linked lights on every floor of this plan. A shared circuit counts once. To control one room, select its label on the plan or its name along the bottom. Select **Show lights** to switch to individual markers.
+- **All on** and **All off** skip unavailable devices. When a light also belongs to another room, Arvol asks before changing the shared circuit from a room or individual control. Cancel to leave the entire selection unchanged.
+- **Brightness** applies only to dimmable lights that are already on. Release the dial to send the new level. **Lit only** filters the list without changing which lights the room controls.
+- **Undo** restores the previous power and brightness for the last change once Home Assistant reports the new state. Devices that changed again or went offline are skipped.
+
+The compass resets the camera. Use the toolbar to switch between 3D and top view, or between natural and night appearance.
 
 On devices with a side inset, check Studio’s **…** menu for canvas width options. If the model fails to render, check that the browser supports WebGL 2.
 
@@ -108,6 +117,7 @@ show_draft: false
 | Option | Behavior |
 | --- | --- |
 | `title` | Overrides the title displayed on the card. |
+| `language` | `en` for English or `zh-Hans` for Simplified Chinese. Omit this option to follow Home Assistant. |
 | `theme` | `natural` or `night`. Older `architectural` cards use Natural for everyday controls. |
 | `view_mode` | `isometric` for 3D or `top` for the overhead view. |
 | `low_quality` | Set to `true` to reduce rendering work on slower devices. |
@@ -151,11 +161,15 @@ python3 -m http.server 8080 --bind 127.0.0.1
 
 Open [offline Studio](http://127.0.0.1:8080/studio.html), the [Southlight card](http://127.0.0.1:8080/preview.html) or the [classic card](http://127.0.0.1:8080/preview.html?classic=1). The [examples](../examples/plans/) include 50, 100 and 160 m² test plans.
 
+The standalone pages follow your browser language. Append `?lang=en` or `?lang=zh` to `studio.html` or `preview.html` to override it. For the classic card, use `preview.html?classic=1&lang=en`.
+
 For the standalone engine, run `npm run build:core` and `npm run test:core`. Use `build/core/index.js` for data or `build/core/web.js` for data, rendering and controls. See [engine entry points](ARCHITECTURE.md#engine-entry-points) and [light adapters](ARCHITECTURE.md#light-adapters).
 
 ### Standalone Node MCP
 
-The [Node server](../mcp/server.js) has its own storage and tool names. The [example prompts](../src/ai/examples/prompts.md) target this server. Use Studio’s **Copy Prompt** for Home Assistant.
+The [Node server](../mcp/server.js) has its own storage and tool names. The [example prompts](../src/ai/examples/prompts.md) target this server. Use Studio’s **Copy prompt** for Home Assistant.
+
+For `create_plan`, pass `language: "en"` or `language: "zh-Hans"` to choose the default floor label. An explicit `floorName` takes priority.
 
 ```sh
 node mcp/server.js --data-dir ./.house-control-data

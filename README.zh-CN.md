@@ -14,9 +14,11 @@
   <a href="#安装">安装</a> &ensp; <a href="docs/GUIDE.zh-CN.md">使用指南</a> &ensp; <a href="https://github.com/waychane/arvol/releases/latest">更新记录</a>
 </p>
 
-![「南窗」的桌面和手机界面。三盏灯亮着，客厅主灯的亮度为 68%。](docs/screenshots/readme/cards-zh.png)
+![「南窗」的桌面和手机界面，分别显示全屋和房间总控。](docs/screenshots/readme/cards-zh.png)
 
-在户型图上选一盏灯，按电源键开灯或关灯，转动旋钮调节亮度。只想看客厅的灯，就点底部的「客厅」。
+出门前，点「全屋」就能一次关掉所有已绑定的灯。想把客厅调暗一点，点「客厅」再转动旋钮。只有亮着的可调光灯会跟着变化。也可以选中一盏灯单独调节。
+
+界面跟随 Home Assistant 的语言设置显示中文或英文。你给房间和设备起的名字会保留原样。
 
 从 Home Assistant 侧边栏打开 **Arvol**，在工作台里建好户型，把图上的灯位和家里的灯一一对应。再把 Arvol 卡片加到仪表板上，平时就能用手机、平板或电脑控制灯光。
 

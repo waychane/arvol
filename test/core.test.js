@@ -11,7 +11,7 @@ test('data and web entries build without any host, example, legacy or Node depen
       bundle: true, write: false, metafile: true, loader: { '.css': 'text' },
     });
     const data = /^src\/(core\/|model\/|importers\/json\.js$)/;
-    const web = /^(node_modules\/three\/|src\/(renderer\/|(switchboard|console)\.(js|css)$))/;
+    const web = /^(node_modules\/three\/|src\/(renderer\/|(switchboard|console|dimmer|room-console)\.(js|css)$))/;
     for (const path of Object.keys(metafile.inputs)) {
       assert.ok(data.test(path) || (entry === 'web' && web.test(path)), entry + ' imports ' + path);
     }

@@ -1,5 +1,14 @@
 # Test & Verification Report
 
+## v0.7.7 room controls and localization
+
+Both builds passed with Node 26. The test suite passed 167 Node tests and 41 Python tests on Python 3.12. The WebGL 2 check captured 12 views with no console errors.
+
+- Run `node scripts/verify-flow.cjs` and repeat with `--en` for the Chinese and English setup flows, including live language changes, draft review, linking, publishing and dashboard configuration.
+- Run `node scripts/verify-rooms.cjs` for the built Studio panel and dashboard card. The browser blocks external requests. A simulated Home Assistant records service calls separately from device updates. The test checks shared circuits, cancellation, delayed state reports, undo, offline devices, switches, lit-only filtering, brightness and a folded → open → folded resize cycle with safe insets.
+
+These checks exercise the UI and service payloads. They do not measure physical light response.
+
 ## v0.7.6 light editor
 
 Both builds passed. Node 26 ran 150 tests and Python 3.14 ran 40. Coverage includes translating between canvas and floor coordinates, floor elevation, the 2D fallback, device availability, ambiguous Identify targets, stale revisions, preserving other floors and rolling back a failed save.

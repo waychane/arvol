@@ -108,6 +108,7 @@ def _install_ha_mocks() -> None:
     class LLMContext:
         platform: str = "mcp_server"
         context: Any = None
+        language: str | None = None
 
     class Tool:
         pass
@@ -300,6 +301,31 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             self.assertIn("</svg>", top_svg)
             self.assertIn("<svg", iso_svg)
             self.assertIn("</svg>", iso_svg)
+
+    def test_new_plan_floor_uses_explicit_name_then_request_then_home_language(self) -> None:
+        async def run() -> None:
+            hass = MockHass()
+            store = storage.HouseControlStore(hass)
+            hass.data[const.DOMAIN] = {"store": store}
+            tool = ai_tools.CreatePlanTool()
+
+            async def create(plan_id, language=None, **fields):
+                context = mock_llm.LLMContext(context=types.SimpleNamespace(user_id="admin_1"), language=language)
+                request = mock_llm.ToolInput(tool.name, {"plan_id": plan_id, "name": "Home", **fields})
+                result = await tool.async_call(hass, request, context)
+                self.assertFalse(result.error)
+                return result.data["plan"]["floors"][0]["name"]
+
+            self.assertEqual(await create("fallback"), "Main floor")
+            hass.config = types.SimpleNamespace(language="zh-Hans")
+            self.assertEqual(await create("local"), "一层")
+            self.assertEqual(await create("english", "en-GB"), "Main floor")
+            self.assertEqual(await create("custom", "en", floor_name="阁楼"), "阁楼")
+            hass.config.language = "en"
+            self.assertEqual(await create("chinese", "zh_CN"), "一层")
+            self.assertEqual(store.get_plan("local")["plan"]["floors"][0]["name"], "一层")
+
+        asyncio.run(run())
 
     def test_llm_api_registration_and_security_flow(self) -> None:
         async def run() -> None:

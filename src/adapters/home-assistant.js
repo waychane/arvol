@@ -54,6 +54,7 @@ export function readLamp(entity, target) {
   return {
     available: entity?.state === 'on' || entity?.state === 'off',
     on: entity?.state === 'on',
+    brightnessKnown: Number.isFinite(a.brightness) && a.brightness > 0,
     brightness: Number.isFinite(a.brightness) ? Math.max(0, Math.min(1, a.brightness / 255)) : 1,
     temp: Number.isFinite(a.color_temp_kelvin) ? a.color_temp_kelvin : 3000,
     color,
@@ -64,12 +65,14 @@ export function readLamp(entity, target) {
 
 // HA supplies snapshots through the element's hass setter. Resolve the
 // current host at read/write time instead of retaining a stale connection.
-export function createHomeAssistantLights(getHass) {
+export function createHomeAssistantLights(getHass, canWrite = () => true) {
   return {
     read(key) {
       return readLamp(lampEntity(getHass(), key), key);
     },
     write(key, action) {
+      // Bindings may have started reloading while a group was in progress.
+      if (!canWrite()) return false;
       const hass = getHass();
       const entity = lampEntity(hass, key);
       if (!entity || typeof action?.on !== 'boolean') return false;

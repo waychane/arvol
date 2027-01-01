@@ -255,12 +255,16 @@ class HouseControlStore:
         name: str,
         *,
         height: float = 2.8,
-        floor_name: str = "一层",
+        floor_name: str | None = None,
+        language: str | None = None,
         theme: str = "natural",
     ) -> dict[str, Any]:
         _assert_safe_id(plan_id)
         if plan_id in self._data["published"] or plan_id in self._data["drafts"]:
             raise ValueError(f"Plan '{plan_id}' already exists.")
+        if floor_name is None:
+            language = language or getattr(getattr(self._hass, "config", None), "language", None)
+            floor_name = "一层" if re.match(r"^zh(?:[-_]|$)", language or "", re.I) else "Main floor"
         now = datetime.now(timezone.utc).isoformat()
         plan = {
             "schemaVersion": SCHEMA_VERSION,

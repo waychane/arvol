@@ -28,6 +28,9 @@ export function watchViewport(host, panel, refreshScene) {
     panel.classList.toggle('has-rail', !!(left || right));
     panel.style.setProperty('--hc-left', railCredit(left, rect.left, gap) + 'px');
     panel.style.setProperty('--hc-right', railCredit(right, width - rect.right, gap) + 'px');
+    // Dashboard cards share rail measurements but own their height. Scrolling
+    // past a card must not resize it or create a second menu button.
+    if (!menu) return;
     if ((viewport?.height || window.innerHeight) > rect.top) {
       host.style.setProperty('--hc-height', panelHeight(rect.top, window.innerHeight, viewport?.height, dynamic));
     }

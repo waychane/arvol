@@ -4,8 +4,10 @@ import { createLightController, visibleLamps } from './core/index.js';
 import { createHomeAssistantLights, isOnline } from './adapters/home-assistant.js';
 import { prepare, fetchCardPlan } from './lighting.js';
 import { SAMPLE_ID } from './southlight.js';
+import { haLanguage, isChinese } from './locale.js';
 import { glyph } from './icons.js';
 import './editor/card-editor.js';
+import { watchViewport } from './editor/viewport.js';
 import css from './card.css';
 
 const dailyTheme = theme => theme === 'architectural' ? 'natural' : theme;
@@ -28,9 +30,21 @@ class HouseControl extends HTMLElement {
   getCardSize() { return 12; }
 
   setConfig(config) {
+    // A language override is a presentation preference. Keep pending HA
+    // requests, the camera and the selected device when that alone changes.
+    if (this.rawConfig && this.configLanguage !== config.language &&
+        [...Object.keys(this.rawConfig), ...Object.keys(config)].every(key =>
+          key === 'language' || this.rawConfig[key] === config[key])) {
+      this.rawConfig = config;
+      this.configLanguage = config.language;
+      if (!this.isConnected) this._localizeSample();
+      else if (this.tiles) this._syncLanguage();
+      else if (this.planId) this._renderPlanStatus();
+      return;
+    }
     // A remote plan's anchors are unknown until it loads. Never bind its
     // entities to the built-in demo or silently show the demo in its place.
-    const prepared = config.plan_id ? null : prepare(config, { chinese: this.useChinese(config.language) });
+    const prepared = config.plan_id ? null : prepare(config, { chinese: isChinese(haLanguage(this.home, config.language)) });
     this._disconnectPlan();
     this.stop();
     this.rawConfig = config;
@@ -57,10 +71,8 @@ class HouseControl extends HTMLElement {
       this._connectPlan();
     }
     if (!this.tiles) return;
-    if (this.chinese !== this.useChinese()) {
-      this.stop();
-      this.start();
-    } else this.sync();
+    if (this.chinese !== this.useChinese()) this._syncLanguage();
+    else this.sync();
   }
 
   _online() {
@@ -70,7 +82,7 @@ class HouseControl extends HTMLElement {
   _bindLights() {
     this._lights?.dispose();
     this._lights = this.plan && createLightController(this.plan,
-      createHomeAssistantLights(() => this.home), () => {
+      createHomeAssistantLights(() => this.home, () => !this.planError && !this._refreshing), () => {
         if (this.tiles) this._renderLights();
       });
     this.store = this._lights?.store;
@@ -101,6 +113,7 @@ class HouseControl extends HTMLElement {
     const key = [this._online(), this.planError, this.useChinese()].join('/');
     if (this._statusKey === key) return;
     this._statusKey = key;
+    this.lang = this.useChinese() ? 'zh-Hans' : 'en';
     const tr = (zh, en) => this.useChinese() ? zh : en;
     const root = this.shadowRoot;
     root.innerHTML = `<style></style><ha-card><div class="plan-status">
@@ -115,7 +128,7 @@ class HouseControl extends HTMLElement {
       : !this.planError ? tr('正在加载户型…', 'Loading floor plan…')
       : this.planError === 'not_found' && !this.showDraft
         ? tr('找不到已发布的户型。请检查户型 ID。如果只有草稿，请先发布，或在卡片设置里勾选「优先显示未发布草稿」。',
-          'No published plan found. Check the plan ID, publish the draft, or enable draft preview in the card settings.')
+          'No published floor plan found. Check the plan ID, publish the draft or select “Show unpublished draft” in the card settings.')
         : tr('户型加载失败，请检查集成和户型配置。', 'Could not load the floor plan. Check the integration and card settings.');
     root.querySelector('span').textContent = message;
   }
@@ -127,6 +140,7 @@ class HouseControl extends HTMLElement {
       this.planError = null;
       this._renderPlanStatus();
     } else {
+      this.board?.resetBindings?.();
       // The old model can stay visible while its bindings are rechecked.
       this._refreshing = true;
       this._refreshControls();
@@ -159,7 +173,7 @@ class HouseControl extends HTMLElement {
   }
 
   _showRefreshError() {
-    this.notice(this.tr('户型更新失败，显示上次加载的版本。', 'Refresh failed. Showing the previous version.'));
+    this.notice('户型更新失败，显示上次加载的版本。', 'Could not refresh the floor plan. Showing the previous version.');
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.textContent = this.tr('重试', 'Retry');
@@ -224,6 +238,8 @@ class HouseControl extends HTMLElement {
 
   stop() {
     this._statusKey = null;
+    this._viewportWatch?.dispose();
+    this._viewportWatch = null;
     this.roomObserver?.disconnect();
     this.observer?.disconnect();
     this.visibility?.disconnect();
@@ -231,21 +247,42 @@ class HouseControl extends HTMLElement {
     this.v1Unsub?.();
     this.board?.destroy();
     this.board = this.world = this.v1Unsub = this.tiles = null;
+    this._legacyLabels = this._notice = null;
     this.online = undefined;
     this.shadowRoot.replaceChildren();
   }
 
-  useChinese(language = this.configLanguage) {
-    return /^zh/i.test(language || this.home?.language || globalThis.navigator?.language);
+  useChinese() {
+    return isChinese(haLanguage(this.home, this.configLanguage));
+  }
+
+  _localizeSample() {
+    // Only the bundled sample has translated names. Keep the controller's
+    // model reference and store so adjusting the language never resets lights.
+    const chinese = this.useChinese();
+    if (!this.plan?.sample || this.plan.chinese === chinese) return;
+    const localized = prepare(this.rawConfig, { chinese });
+    Object.assign(this.plan.model, localized.model);
+    this.plan.chinese = chinese;
+  }
+
+  _syncLanguage() {
+    this.chinese = this.useChinese();
+    this.lang = this.chinese ? 'zh-Hans' : 'en';
+    this._localizeSample();
+    this.board?.setLanguage(this.chinese);
+    this._legacyLabels?.();
+    if (!this.board) this._syncEditButton();
+    if (!this._lights.sync()) this._renderLights();
+    if (this.planError) this._showRefreshError();
+    else if (this._notice) this.notice(...this._notice);
   }
 
   start() {
     this.chinese = this.useChinese();
+    this.lang = this.chinese ? 'zh-Hans' : 'en';
     // HA may supply the user's language after setConfig has already run.
-    if (this.plan.sample && this.plan.chinese !== this.chinese) {
-      this.plan = prepare(this.rawConfig, { chinese: this.chinese });
-      this._bindLights();
-    }
+    this._localizeSample();
     const { model, links, builtin, demo, isV1 } = this.plan;
     const root = this.shadowRoot;
     const tr = this.tr = (zh, en) => this.chinese ? zh : en;
@@ -274,11 +311,10 @@ class HouseControl extends HTMLElement {
     </ha-card>`;
     const find = selector => root.querySelector(selector);
     find('style').textContent = css;
-    find('h2').textContent = this.titleText || (builtin ? tr('我的公寓', 'Studio') : model.name);
     this.hint = find('.status');
     this.message = find('.message');
     if (this.plan.hasStaleBindings) {
-      this.notice(tr('部分已绑定的灯位不在这个版本里，请到工作台检查灯光绑定。', 'Some light anchors are missing from this version. Check bindings in Studio.'));
+      this.notice('部分已绑定的灯位不在这个版本里，请到工作台检查灯光绑定。', 'Some linked lights are missing from this version. Check the links in Studio.');
     }
     const edit = this.editBtn = find('.edit');
     const reset = find('.reset');
@@ -288,10 +324,8 @@ class HouseControl extends HTMLElement {
       node.setAttribute('aria-label', text);
       node.title = text;
     };
-    label(edit, 'edit', tr('编辑此户型', 'Edit floor plan'));
     edit.onclick = () => this._openEditor();
     this._syncEditButton();
-    label(reset, 'reset', tr('重置视角', 'Reset view'));
     reset.onclick = () => { this.selectRoom(null); this.world?.resetView(); };
     const enlarge = active => {
       find('.layout').classList.toggle('expanded', active);
@@ -299,12 +333,10 @@ class HouseControl extends HTMLElement {
       if (active) label(expand, 'collapse', tr('显示灯光控制', 'Show controls'));
       else label(expand, 'expand', tr('放大户型', 'Expand model'));
     };
-    enlarge(false);
     expand.onclick = () => enlarge(expand.getAttribute('aria-pressed') !== 'true');
     find('.layout').onkeydown = event => { if (event.key === 'Escape') enlarge(false); };
     const levels = find('select');
     levels.hidden = model.levels.length < 2;
-    levels.setAttribute('aria-label', tr('楼层', 'Floor'));
     for (const level of model.levels) levels.add(new Option(level.name || level.id, level.id));
     levels.onchange = () => {
       this.selectRoom(null);
@@ -321,7 +353,6 @@ class HouseControl extends HTMLElement {
     };
     for (const lamp of model.lights) {
       if (!demo && !links.has(lamp.id)) continue;
-      const name = builtin && studioNames[lamp.id] ? tr(...studioNames[lamp.id]) : lamp.name;
       const tile = document.createElement('div');
       tile.className = 'tile';
       const icon = builtin && lamp.id === 'main.desk' ? 'desk' : lamp.type;
@@ -331,9 +362,6 @@ class HouseControl extends HTMLElement {
       </button><input type="range" min="1" max="100" hidden>`;
       const button = tile.querySelector('button');
       const input = tile.querySelector('input');
-      tile.querySelector('b').textContent = name;
-      button.title = name;
-      input.setAttribute('aria-label', name + tr('亮度', ' brightness'));
       const info = tile.querySelector('small');
       input.oninput = () => {
         info.textContent = input.value + '%';
@@ -343,16 +371,31 @@ class HouseControl extends HTMLElement {
       button.onclick = () => this.send(lamp.id);
       tile.onpointerenter = event => { if (event.pointerType !== 'touch') this.highlight(lamp.id, 1); };
       tile.onpointerleave = () => this.highlight(lamp.id, 0);
-      this.tiles.set(lamp.id, { tile, button, input, info, name, lamp });
+      this.tiles.set(lamp.id, { tile, button, input, info, lamp });
       find('.controls').append(tile);
     }
-    this.updateRooms(this.level);
+    const canvas = find('canvas');
+    this._legacyLabels = () => {
+      find('h2').textContent = this.titleText || (builtin ? tr('我的公寓', 'Studio') : model.name);
+      label(edit, 'edit', tr('编辑此户型', 'Edit floor plan'));
+      label(reset, 'reset', tr('重置视角', 'Reset view'));
+      enlarge(expand.getAttribute('aria-pressed') === 'true');
+      levels.setAttribute('aria-label', tr('楼层', 'Floor'));
+      canvas.setAttribute('aria-label', tr('三维户型', '3D floor plan'));
+      for (const refs of this.tiles.values()) {
+        const { lamp, tile, button, input } = refs;
+        refs.name = builtin && studioNames[lamp.id] ? tr(...studioNames[lamp.id]) : lamp.name;
+        tile.querySelector('b').textContent = button.title = refs.name;
+        input.setAttribute('aria-label', refs.name + tr('亮度', ' brightness'));
+      }
+      this.updateRooms(this.level, this.selectedRoom);
+    };
+    this.selectedRoom = null;
+    this._legacyLabels();
     this.roomObserver = new ResizeObserver(() => this._revealRoom());
     this.roomObserver.observe(find('.rooms'));
     this.sync();
     if (this.planError) this._showRefreshError();
-    const canvas = find('canvas');
-    canvas.setAttribute('aria-label', tr('三维户型', '3D floor plan'));
     try {
       this.world = createLegacyScene(canvas, this.plan, this.store, {
         onPick: t => {
@@ -375,7 +418,7 @@ class HouseControl extends HTMLElement {
       console.warn('Arvol: renderer unavailable', error);
       find('.stage').hidden = reset.hidden = expand.hidden = true;
       find('.layout').classList.add('flat');
-      this.notice(tr('无法显示三维户型，请检查 WebGL 2 支持。', '3D view unavailable. Check WebGL 2 support.'));
+      this.notice('无法显示三维户型，请检查 WebGL 2 支持。', '3D view unavailable. Check WebGL 2 support.');
     }
   }
 
@@ -390,11 +433,13 @@ class HouseControl extends HTMLElement {
     const { model, demo, links, hasStaleBindings } = this.plan;
     const root = this.shadowRoot;
     root.innerHTML = `<style></style><ha-card class="board-card">
+      <div class="rail-probe" aria-hidden="true"></div>
       <div class="layout"></div><div class="message" role="status" hidden></div>
     </ha-card>`;
     root.querySelector('style').textContent = css;
     this.message = root.querySelector('.message');
     const layout = root.querySelector('.layout');
+    this._viewportWatch = watchViewport(this, root.querySelector('.board-card'), () => this.world?.resize());
     this.level = model.levels[0].id;
     this.selectedRoom = null;
     this.expanded = false;
@@ -408,6 +453,7 @@ class HouseControl extends HTMLElement {
     this.board = createSwitchboard(layout, {
       chinese: this.chinese,
       onSend: (id, percent) => this.send(id, percent),
+      onGroup: intent => this._groupAction(intent),
       onRoom: id => this.selectRoom(id),
       onExpand: expand,
       onEdit: () => this._openEditor(),
@@ -433,14 +479,14 @@ class HouseControl extends HTMLElement {
     });
     this.sync();
     if (hasStaleBindings) {
-      this.notice(this.tr('部分已绑定的灯位不在这个版本里，请到工作台检查灯光绑定。', 'Some light anchors are missing from this version. Check bindings in Studio.'));
+      this.notice('部分已绑定的灯位不在这个版本里，请到工作台检查灯光绑定。', 'Some linked lights are missing from this version. Check the links in Studio.');
     }
     try {
       const scene = this.world = createFloorPlanScene(this.board.canvas, model.v1, {
         theme: this.themeName,
         lowQuality: this.lowQuality,
         viewMode: this.viewMode,
-        onProject: (points, azimuth) => this.board?.project(points, azimuth),
+        onProject: (points, azimuth, rooms) => this.board?.project(points, azimuth, rooms),
         onPick: hit => {
           if (hit?.kind === 'room') this.selectRoom(hit.id);
           else if (!hit) this.selectRoom(null);
@@ -461,16 +507,26 @@ class HouseControl extends HTMLElement {
     // as a different lamp in the unfiltered list.
     const lamp = this.tiles.get(id)?.lamp;
     if (!lamp || lamp.level !== this.level) return;
-    if (this.selectedRoom && lamp.room !== this.selectedRoom) this.selectRoom(null);
+    // Pick the representative in the room that was hit, even if the home
+    // list uses an alias of this circuit on another floor or in another room.
+    if (lamp.room !== this.selectedRoom) this.selectRoom(lamp.room);
     const entity = this.plan.links.get(id);
     const visible = visibleLamps(this.plan, this.level, this.selectedRoom);
     const target = visible.find(item => item.id === id || (entity && this.plan.links.get(item.id) === entity));
     if (target) this.board.selectLight(target.id);
   }
 
+  _groupAction(intent) {
+    if (!this.board || !this._lights || this.planError || this._refreshing ||
+        (!this.plan.demo && !this._online())) return;
+    return this._lights.groupAction(intent);
+  }
+
   _updateBoard() {
     const { model, links, demo } = this.plan;
-    const lights = this._lights.controls(this.level, this.selectedRoom, !!this.planError || !!this._refreshing);
+    const locked = !!this.planError || !!this._refreshing;
+    const lights = this._lights.controls(this.level, this.selectedRoom, locked);
+    const groups = this._lights.groups(this.level, locked);
     const offline = !demo && !this._online();
     const hint = [
       offline && this.tr('已断开', 'Offline'),
@@ -485,7 +541,7 @@ class HouseControl extends HTMLElement {
       hint, theme: this.themeName, view: this.viewMode, canEdit: this.canEdit, saved: this.canEdit, expanded: this.expanded,
       floors: model.levels, floorId: this.level,
       rooms: model.rooms.filter(room => room.level === this.level), roomId: this.selectedRoom,
-      lights,
+      lights, groups,
     });
   }
 
@@ -496,7 +552,7 @@ class HouseControl extends HTMLElement {
     this.store.update(id, {});
   }
 
-  updateRooms(level) {
+  updateRooms(level, selected = null) {
     this.level = level;
     const nav = this.shadowRoot.querySelector('.rooms');
     nav.replaceChildren();
@@ -519,7 +575,7 @@ class HouseControl extends HTMLElement {
       add(room.id, demo ? room.id : 'room', demo ? this.tr(...roomNames[room.id]) : room.name);
     }
     nav.hidden = rooms.length < 2;
-    this.selectRoom(null);
+    this.selectRoom(selected);
   }
 
   selectRoom(id) {
@@ -577,9 +633,10 @@ class HouseControl extends HTMLElement {
     else for (const id of this.tiles.keys()) this.paint(id);
   }
 
-  notice(text) {
-    this.message.textContent = text;
-    this.message.hidden = !text;
+  notice(zh, en) {
+    this._notice = zh ? [zh, en] : null;
+    this.message.textContent = this._notice ? this.tr(zh, en) : '';
+    this.message.hidden = !this._notice;
   }
 
   _syncEditButton() {
@@ -642,7 +699,7 @@ class HouseControl extends HTMLElement {
       await lights.send(id, percent);
     } catch {
       if (lights === this._lights && this.tiles?.get(id) === tile && !this.planError) {
-        this.notice(this.tr('操作失败，请检查设备和控制权限。', 'Command failed. Check device access.'));
+        this.notice('操作失败，请检查设备和控制权限。', 'Could not control this light. Check the device and your permissions.');
       }
     }
   }
@@ -652,6 +709,9 @@ if (!customElements.get('ha-house-control')) {
   customElements.define('ha-house-control', HouseControl);
   (window.customCards ??= []).push({
     type: 'ha-house-control', name: 'Arvol', preview: true,
-    description: 'Interactive 3D lighting / 3D 户型灯光控制',
+    get description() {
+      return isChinese(globalThis.document?.documentElement?.lang || undefined)
+        ? '在 3D 户型图上控制灯光' : 'Control your lights on a 3D floor plan.';
+    },
   });
 }

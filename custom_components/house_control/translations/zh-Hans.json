@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Arvol",
+        "description": "在 Home Assistant 中保存 3D 户型，启用 WebSocket API，并为 Assist 和 MCP 提供建模工具。"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "已配置 Arvol，无需重复添加。"
+    }
+  },
+  "services": {
+    "validate_plan": {
+      "name": "校验户型",
+      "description": "检查已保存的户型或直接提供的 Arvol 1.0 格式户型数据。",
+      "fields": {
+        "plan_id": {
+          "name": "户型 ID",
+          "description": "要检查的已保存户型的 ID。"
+        },
+        "plan": {
+          "name": "户型数据",
+          "description": "如果填写了户型数据，将直接检查这些数据，忽略户型 ID。"
+        }
+      }
+    },
+    "discard_draft": {
+      "name": "放弃户型草稿",
+      "description": "删除当前草稿，保留已发布版本。此操作需要管理员权限。",
+      "fields": {
+        "plan_id": {
+          "name": "户型 ID",
+          "description": "填写草稿所属的户型 ID。"
+        },
+        "expected_revision": {
+          "name": "预期版本号",
+          "description": "仅当当前版本号与此处填写的版本号一致时，才会删除草稿。"
+        }
+      }
+    }
+  }
+}
